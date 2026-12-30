@@ -1,0 +1,51 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "folio-pdf-app",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-06-01",
+  "workers_dev": false,
+  "routes": [
+    {
+      "pattern": "foliopdfapp.com",
+      "custom_domain": true
+    },
+    {
+      "pattern": "www.foliopdfapp.com",
+      "custom_domain": true
+    }
+  ],
+  "preview_urls": false,
+  "keep_vars": true,
+  "assets": {
+    "directory": ".site",
+    "binding": "ASSETS",
+    "run_worker_first": [
+      "/",
+      "/api/*",
+      "/downloads/*",
+      "/healthz"
+    ]
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "LEDGER",
+        "class_name": "FolioLedger"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "FolioLedger"
+      ]
+    }
+  ],
+  "vars": {
+    "SITE_ORIGIN": "https://foliopdfapp.com",
+    "MONTH_CENTS": "990",
+    "YEAR_CENTS": "9900",
+    "MEMBER_NOTES": "enabled"
+  }
+}
