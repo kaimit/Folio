@@ -3,6 +3,7 @@ import {Store} from './store.js';
 import {handleAPI} from './api.js';
 import {isLocal,json} from './utils.js';
 import {offers} from './payments.js';
+import {macDownload,macFile,macVersion} from './mac-download.js';
 
 export class FolioLedger extends DurableObject {
   constructor(ctx,env) {
@@ -10,10 +11,12 @@ export class FolioLedger extends DurableObject {
     this.store = new Store(ctx.storage);
   }
   async fetch(req) {return handleAPI(this.store,req,this.env);}
+  permitMacDownload(hash,started) {
+    return this.store.permitMacDownload(hash,macVersion,started,Date.now());
+  }
 }
 
 const downloads = {
-  'Folio-macOS-arm64.zip':'application/zip',
   'Folio-1.2-guide.md':'text/markdown; charset=utf-8',
   'SHA256SUMS.txt':'text/plain; charset=utf-8'
 };
@@ -26,7 +29,7 @@ export default {
       if (!['HEAD','GET'].includes(req.method)) return new Response('Forbidden',{status:403});
       return Response.redirect(env.SITE_ORIGIN + path + url.search,308);
     }
-    if (path === '/healthz') return json({status:'ok',app:'Folio',version:'1.2'});
+    if (path === '/healthz') return json({status:'ok',app:'Folio',version:macVersion});
     if (path === '/api/pay/return' && req.method === 'GET') {
       const no = url.searchParams.get('out_trade_no');
       const dest = /^F[a-f0-9]{30}$/.test(no) ? '/#order-' + no : '/#account';
@@ -41,7 +44,7 @@ export default {
     if (req.method !== 'GET' && req.method !== 'HEAD')
       return new Response('Method not allowed',{status:405,headers:{Allow:'GET, HEAD'}});
     if (path === '/admin') return Response.redirect(url.origin + '/admin/',308);
-    if (path.startsWith('/admin/')) {
+    if (path === '/admin/' || path === '/admin/index.html') {
       const asset = await env.ASSETS.fetch(req);
       const out = new Response(asset.body, asset);
       out.headers.set('X-Robots-Tag','noindex, nofollow, noarchive');
@@ -50,15 +53,18 @@ export default {
     }
     if (path.startsWith('/downloads/')) {
       const file = path.slice('/downloads/'.length);
+      if (file === macFile) return macDownload(req,env,local);
       if (!Object.hasOwn(downloads,file)) return new Response('Not found',{status:404});
       const asset = await env.ASSETS.fetch(req);
-      if (asset.status === 404) return Response.redirect('https://github.com/kaimit/Folio/releases/download/v1.2/' + file,302);
+      if (asset.status === 404) return new Response('文件暂时不可用。',{status:404});
       const out = new Response(asset.body,asset);
       out.headers.set('Content-Disposition','attachment; filename="' + file + '"');
       out.headers.set('Content-Type',downloads[file]);
       out.headers.set('X-Content-Type-Options','nosniff');
       return out;
     }
-    return env.ASSETS.fetch(req);
+    // Only explicitly public paths may fall through to unchecked static serving.
+    if (path==='/' || path==='/index.html' || /^\/(assets|static)\/[\w.-]+$/.test(path)) return env.ASSETS.fetch(req);
+    return new Response('Not found',{status:404});
   }
 };

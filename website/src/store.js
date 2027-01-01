@@ -1,4 +1,4 @@
-import {addTerm, day, check, text, random} from './utils.js';
+import {addTerm, day, downloadStart, check, text, random} from './utils.js';
 
 const schema = [
   'CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, nickname TEXT NOT NULL, code_hash TEXT NOT NULL UNIQUE, joined INTEGER NOT NULL, paid_until INTEGER NOT NULL DEFAULT 0)',
@@ -18,6 +18,9 @@ const schema = [
   'CREATE INDEX IF NOT EXISTS paid_by_date ON orders(paid) WHERE paid IS NOT NULL',
   'CREATE INDEX IF NOT EXISTS expiry_by_account ON accounts(paid_until)',
   'CREATE INDEX IF NOT EXISTS registrations ON accounts(joined DESC,id)',
+  'CREATE TABLE IF NOT EXISTS mac_downloads (id INTEGER PRIMARY KEY, uid TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, version TEXT NOT NULL, started INTEGER NOT NULL)',
+  'CREATE INDEX IF NOT EXISTS mac_download_owner ON mac_downloads(uid,started DESC,id DESC)',
+  'CREATE INDEX IF NOT EXISTS mac_download_time ON mac_downloads(started DESC,id DESC)',
   'CREATE TABLE IF NOT EXISTS owner_sessions (hash TEXT PRIMARY KEY, owner TEXT NOT NULL, expires INTEGER NOT NULL, can_enrol_until INTEGER NOT NULL)',
   'CREATE TABLE IF NOT EXISTS owner_tickets (nonce TEXT PRIMARY KEY, expires INTEGER NOT NULL)',
   'CREATE TABLE IF NOT EXISTS owner_flows (hash TEXT PRIMARY KEY, owner TEXT NOT NULL, challenge TEXT NOT NULL, enrol_session TEXT, expires INTEGER NOT NULL)',
@@ -40,6 +43,7 @@ export class Store {
     for (const table of ['sessions','challenges','throttle','owner_sessions','owner_tickets','owner_flows']) {
       this.run('DELETE FROM ' + table + ' WHERE expires <= ?',now);
     }
+    this.run('DELETE FROM mac_downloads WHERE started<?',downloadStart(now));
     this.lastSweep = now;
   }
   limit(key, max, duration, now) {
@@ -52,6 +56,13 @@ export class Store {
   }
   user(hash,now) {
     return hash && this.one('SELECT a.id,a.nickname,a.joined,a.paid_until FROM sessions s JOIN accounts a ON a.id=s.uid WHERE s.hash=? AND s.expires>?',hash,now);
+  }
+  permitMacDownload(hash,version,started,now) {
+    this.sweep(now);
+    const reader = this.user(hash,now);
+    if (!reader) return false;
+    if (started) this.run('INSERT INTO mac_downloads(uid,version,started) VALUES(?,?,?)',reader.id,version,now);
+    return true;
   }
   profile(uid) {
     const account = this.one('SELECT nickname,joined,paid_until AS until FROM accounts WHERE id=?',uid);

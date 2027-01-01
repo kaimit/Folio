@@ -12,6 +12,8 @@ const channelName = ch => ch === 'wechat' ? '微信支付' : '支付宝';
 let user = null, plans = [], channels = [], notes = false, selected = 'year', ready = false;
 let timer = null, version = 0, pendingOrder = null, onward = null;
 const active = () => user?.until > Date.now();
+const macLinks = document.querySelectorAll('[data-mac]');
+const downloadNote = 'Mac 版免费，无需订阅。网站会将版本和下载时间关联到你的账户，保留近 90 天的下载记录。';
 
 function el(tag, str, cls) {
   const node = document.createElement(tag);
@@ -103,7 +105,7 @@ function register() {
     if (!input.reportValidity()) return;
     await registerWithCode(input.value.trim());
   },'secondary'));
-  const policy = paragraph('注册仅需昵称。登录码由系统生成，请妥善保存。','minor');
+  const policy = paragraph(onward===afterMacLogin?'注册后将免费下载 Mac 版。下载记录会关联你的账户。':'注册仅需昵称。登录码由系统生成，请妥善保存。','minor');
   const privacy = el('a','查看账户隐私'); privacy.href='#privacy';privacy.onclick=() => dialog.close();
   policy.append(' ',privacy);
   view('注册 Folio',paragraph(support?'使用指纹、面容或设备解锁方式创建账户。生物信息保留在你的设备上。':'此浏览器可以使用登录码创建账户。'),form,policy,
@@ -118,14 +120,15 @@ async function registerWithCode(name) {
 }
 function login(useCode = false) {
   if (user) return profile();
+  const download = onward === afterMacLogin;
   if (useCode || !browserSupportsWebAuthn()) {
     const {form} = inputForm('登录码','folio_…','登录',async code=>complete(await api('auth/login-code',{code})),
       {type:'password',name:'password',auto:'current-password',max:64});
     const choices = [button('注册账户',register,'inline')];
     if (browserSupportsWebAuthn()) choices.unshift(button('用通行密钥登录',()=>login(),'inline'));
-    view('用登录码登录',paragraph('请输入创建账户时保存的完整登录码。'),form,links(...choices));
+    view(download?'登录后免费下载':'用登录码登录',paragraph(download?downloadNote:'请输入创建账户时保存的完整登录码。'),form,links(...choices));
   } else {
-    view('欢迎回来',paragraph('用创建账户时的通行密钥，或使用你保存的登录码。'),
+    view(download?'登录后免费下载':'欢迎回来',paragraph(download?downloadNote:'用创建账户时的通行密钥，或使用你保存的登录码。'),
       button('用通行密钥登录',() => passkey('login')),button('用登录码登录',()=>login(true),'secondary'),
       links(button('还没有账户？去注册',register,'inline')));
   }
@@ -140,12 +143,27 @@ function complete(data) {
       catch {getSelection().selectAllChildren(card); copy.textContent = '请手动复制选中的内容';}
     },'secondary');
     view('保存你的登录码',paragraph('这串登录码只显示一次。任何拿到它的人都能登录，请保存在密码管理器中，不要发给他人。'),
-      card,copy,button('已保存，继续',finishLogin));
+      card,copy,button(onward===afterMacLogin?'已保存，继续下载':'已保存，继续',finishLogin));
   } else finishLogin();
 }
 function finishLogin() {
   const fn = onward; onward = null;
   return fn ? fn() : profile();
+}
+function downloadReady(start) {
+  const link=el('a',start?'重新下载':'免费下载 Mac 版','primary');
+  link.href=macLinks[0].href;
+  const guide=el('a','查看安装指南','inline');
+  guide.href='#install';guide.onclick=()=>dialog.close();
+  view('下载 Folio 1.2',paragraph('已登录为「'+ user.nickname +'」。适用于 Apple 芯片 Mac 和 macOS 14 以上系统。'),
+    paragraph(start?'如果下载没有开始，请点下方按钮。':downloadNote,'minor'),link,links(guide));
+  if(start) location.assign(link.href);
+}
+function afterMacLogin(){downloadReady(true);}
+function requestMac(){
+  if(user)return downloadReady(false);
+  onward=afterMacLogin;
+  login();
 }
 function profile() {
   if (!user) return login();
@@ -172,6 +190,8 @@ function profile() {
   view(nickname,...lines);
 }
 function paint() {
+  for(const a of macLinks)a.querySelector('span').textContent=user?'免费下载 Mac 版':'登录后免费下载';
+  $('mac-privacy').hidden=!user;
   for (const b of document.querySelectorAll('header [data-open]')) b.hidden = (b.dataset.open === 'profile') !== !!user;
   const account = $('account-link');
   account.dataset.open = user ? 'profile' : 'register';
@@ -194,7 +214,7 @@ function paint() {
   }
   $('support-caption').textContent = notes ?
     '摘录手动保存到网页后，可跨设备分类、搜索并导出 Markdown。Mac 版 1.2 保持免费，不会自动上传 PDF 或批注。' :
-    (plans.length ? 'Folio 1.2 保持免费下载。成为支持者会员，在网站账户中获得 Plus 标识与会员期限记录。' : 'Folio 1.2 可免费下载，无需注册。登录后可管理账户，查看会员有效期和订单。');
+    (plans.length ? 'Folio 1.2 保持免费下载。成为支持者会员，在网站账户中获得 Plus 标识与会员期限记录。' : '登录后可免费下载 Folio 1.2，查看会员有效期和订单。');
   $('plan-info').textContent = channels.length ?
     '可使用' + channels.map(channelName).join('或') + '付款。' :
     termName(selected) + '方案暂未开放购买。支付宝和微信支付均未启用。';
@@ -337,8 +357,25 @@ for (const b of document.querySelectorAll('[data-open]')) b.addEventListener('cl
   if(b.dataset.open==='register')register();else login();
 });
 $('checkout').addEventListener('click',chooseChannel);
+for(const link of macLinks)link.addEventListener('click',async event=>{
+  if(user||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+  event.preventDefault();
+  if(!ready)try{await initialSession;}catch{return downloadFromLink();}
+  if(user)location.assign(link.href);else requestMac();
+});
+async function downloadFromLink(refresh=true) {
+  history.replaceState(null,'',location.pathname);
+  if(refresh)try{await loadSession();}catch{
+    view('暂时无法连接',paragraph('无法检查登录状态，请稍后重试。'),button('重新连接',()=>downloadFromLink()));
+    return;
+  }
+  requestMac();
+}
+window.addEventListener('hashchange',()=>{if(location.hash==='#download')downloadFromLink();});
+const initialSession=loadSession();
 async function start() {
-  await loadSession();
+  await initialSession;
+  if(location.hash==='#download')return downloadFromLink(false);
   const match=location.hash.match(/^#order-(F[a-f0-9]{30})$/);
   if (match || location.hash==='#account') {
     history.replaceState(null,'',location.pathname);
@@ -349,4 +386,7 @@ async function start() {
     if(user) await next();else{onward=next;login();}
   }
 }
-start().catch(()=>{$('plan-info').textContent='暂时无法加载会员信息。下载不受影响，请稍后重试。';});
+start().catch(()=>{
+  $('plan-info').textContent='暂时无法加载账户信息，请稍后重试。';
+  if(location.hash==='#download')downloadFromLink();
+});

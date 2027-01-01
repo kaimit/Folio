@@ -1,5 +1,7 @@
 export const hour = 60 * 60 * 1000;
 export const day = hour * 24;
+export const beijingDay = now => Math.floor((now + 8*hour)/day)*day - 8*hour;
+export const downloadStart = now => beijingDay(now) - 89*day;
 export const bytes = new TextEncoder();
 export class Problem extends Error {
   constructor(status, message) {super(message); this.status = status;}

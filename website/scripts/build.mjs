@@ -13,6 +13,7 @@ const releases={
 };
 for(const [name,hash] of Object.entries(releases)){
   const path='public/downloads/'+name;
+  if(process.argv.includes('--release') && !existsSync(path))throw Error('Missing release file: '+path);
   if(existsSync(path) && sha(readFileSync(path))!==hash)throw Error('Expected original Folio v1.2 release file: '+name);
 }
 const bundle = entry => build({

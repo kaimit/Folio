@@ -1,4 +1,4 @@
-import {day, hour, check, text} from './utils.js';
+import {day, hour, beijingDay, downloadStart, check, text} from './utils.js';
 import {offers} from './payments.js';
 
 const offset = 8*hour;
@@ -8,7 +8,7 @@ const orderFields = 'o.id,o.channel,o.term,o.cents,o.created,o.due,o.paid,o.paid
 const orderSource = 'orders o JOIN accounts a ON a.id=o.uid';
 
 function calendar(now) {
-  const today = Math.floor((now+offset)/day)*day-offset;
+  const today = beijingDay(now);
   const at = new Date(now+offset);
   const month = Date.UTC(at.getUTCFullYear(),at.getUTCMonth(),1)-offset;
   return {today,month,week:today-6*day,thirty:today-29*day};
@@ -42,7 +42,11 @@ export function overview(db,now,env) {
     " COALESCE(SUM(cents) FILTER(WHERE channel='alipay'),0) AS alipayCents FROM orders WHERE paid IS NOT NULL",
     today,today,month,month
   );
-  const series = Array.from({length:30},(_,i)=>({date:start+i*day,cents:0,orders:0,joined:0}));
+  const series = Array.from({length:30},(_,i)=>({date:start+i*day,cents:0,orders:0,joined:0,downloads:0}));
+  for (const p of db.many('SELECT CAST((started-?)/? AS INTEGER) AS i,COUNT(*) AS n FROM mac_downloads WHERE started BETWEEN ? AND ? GROUP BY 1',start,day,start,now)) {
+    series[p.i].downloads=p.n;
+  }
+  const downloads=db.one('SELECT COUNT(*) AS today,COUNT(DISTINCT uid) AS accounts FROM mac_downloads WHERE started BETWEEN ? AND ?',today,now);
   for (const p of db.many('SELECT CAST((paid-?)/? AS INTEGER) AS i,SUM(cents) AS cents,COUNT(*) AS n FROM orders WHERE paid BETWEEN ? AND ? GROUP BY 1',start,day,start,now)) {
     series[p.i].cents=p.cents; series[p.i].orders=p.n;
   }
@@ -51,7 +55,7 @@ export function overview(db,now,env) {
   }
   const recent = db.many('SELECT '+orderFields+' FROM '+orderSource+' ORDER BY o.created DESC,o.id LIMIT 5');
   return {now,people:{...people,...counts,monthly:mix.find(t=>t.term==='month')?.n||0,annual:mix.find(t=>t.term==='year')?.n||0},
-    money,renewal,series,recent,channels:offers(env).channels};
+    money,renewal,series,recent,downloads,channels:offers(env).channels};
 }
 
 function choice(value,allowed) {
@@ -64,6 +68,7 @@ export function records(db,section,f,now) {
   const pageSize=20, page=f.page??1;
   check(Number.isSafeInteger(page) && page>0 && page<=1000000,400,'页码无效。');
   const orders=section==='orders';
+  const downloads=section==='downloads';
   const query=text(f.search??'',90,'搜索条件');
   const clauses=[],args=[];
   function where(clause,...fields){clauses.push(clause);args.push(...fields);}
@@ -73,8 +78,30 @@ export function records(db,section,f,now) {
     if(orders) where('('+basis+' OR instr(lower(o.id),lower(?))>0)',query,query,query);
     else where('('+basis+')',query,query);
   }
-  let fields,source,sort;
-  if(orders) {
+  if(f.member!==undefined && f.member!=='') {
+    check(typeof f.member==='string' && /^[\w-]{10}$/.test(f.member));
+    where('substr(a.id,1,10)=?',f.member);
+  }
+  const fieldArgs=[];
+  let fields,source,sort,group='';
+  if(downloads) {
+    const range=choice(f.range,['today','month','week','thirty']);
+    const since=range==='all'?downloadStart(now):calendar(now)[range];
+    where('d.started BETWEEN ? AND ?',since,now);
+    check(f.view===undefined||['accounts','events'].includes(f.view),400,'下载视图无效。');
+    source='mac_downloads d JOIN accounts a ON a.id=d.uid';
+    fields='a.nickname,substr(a.id,1,10) AS member,a.paid_until AS until,';
+    if(f.view==='events') {
+      fields+='d.started,d.version';
+      sort='d.started DESC,d.id DESC';
+    }else{
+      fields+='MIN(d.started) AS first,MAX(d.started) AS last,COUNT(*) AS requests,'+
+        '(SELECT v.version FROM mac_downloads v WHERE v.uid=a.id AND v.started<=? ORDER BY v.started DESC,v.id DESC LIMIT 1) AS version';
+      fieldArgs.push(now);
+      group=' GROUP BY d.uid';
+      sort='last DESC,d.uid';
+    }
+  } else if(orders) {
     fields=orderFields;source=orderSource;sort='o.created DESC,o.id';
     const status=choice(f.status,['paid','pending','expired']);
     if(status==='paid'){
@@ -89,15 +116,15 @@ export function records(db,section,f,now) {
     if(channel!=='all')where('o.channel=?',channel);
     const term=choice(f.term,['month','year']);
     if(term!=='all')where('o.term=?',term);
-    if(f.member!==undefined && f.member!=='') {
-      check(typeof f.member==='string' && /^[\w-]{10}$/.test(f.member));
-      where('substr(a.id,1,10)=?',f.member);
-    }
   } else {
     fields='a.nickname,substr(a.id,1,10) AS member,a.joined,a.paid_until AS until,'+latestTerm+' AS term,'+
+      '(SELECT COUNT(*) FROM mac_downloads d WHERE d.uid=a.id AND d.started BETWEEN ? AND ?) AS macCount,'+
+      '(SELECT MAX(d.started) FROM mac_downloads d WHERE d.uid=a.id AND d.started BETWEEN ? AND ?) AS lastDownload,'+
       paidByUser+' AS purchases,(SELECT COALESCE(SUM(o.cents),0) FROM orders o WHERE o.uid=a.id AND o.paid IS NOT NULL) AS cents';
+    fieldArgs.push(downloadStart(now),now,downloadStart(now),now);
     source='accounts a';sort='a.joined DESC,a.id';
-    const status=choice(f.status,['active','soon','lapsed','free','paid','repeat','month','year']);
+    const status=choice(f.status,['active','soon','lapsed','free','paid','repeat','month','year','downloaded']);
+    if(status==='downloaded')where('EXISTS(SELECT 1 FROM mac_downloads d WHERE d.uid=a.id AND d.started BETWEEN ? AND ?)',downloadStart(now),now);
     if(['active','soon','month','year'].includes(status)) {
       where('a.paid_until>?',now);
       sort='a.paid_until,a.id';
@@ -111,9 +138,11 @@ export function records(db,section,f,now) {
   }
   const from=' FROM '+source+(clauses.length?' WHERE '+clauses.join(' AND '):'');
   const sums=orders?',COALESCE(SUM(o.cents) FILTER(WHERE o.paid IS NOT NULL),0) AS paidCents':'';
-  const totals=db.one('SELECT COUNT(*) AS total'+sums+from,...args);
+  const totals=downloads?db.one('SELECT COUNT(*) AS requests,COUNT(DISTINCT d.uid) AS accounts'+from,...args):
+    db.one('SELECT COUNT(*) AS total'+sums+from,...args);
+  if(downloads)totals.total=group?totals.accounts:totals.requests;
   const {total}=totals;
   const current=Math.min(page,Math.max(1,Math.ceil(total/pageSize)));
-  const rows=db.many('SELECT '+fields+from+' ORDER BY '+sort+' LIMIT ? OFFSET ?',...args,pageSize,(current-1)*pageSize);
+  const rows=db.many('SELECT '+fields+from+group+' ORDER BY '+sort+' LIMIT ? OFFSET ?',...fieldArgs,...args,pageSize,(current-1)*pageSize);
   return {rows,...totals,page:current,pageSize,now};
 }

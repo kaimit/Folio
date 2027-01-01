@@ -1,8 +1,8 @@
 # Folio 1.2 for macOS
 
-[访问官网](https://foliopdfapp.com/) · [下载 Mac 版](https://foliopdfapp.com/downloads/Folio-macOS-arm64.zip) · [GitHub 发行包与校验值](https://github.com/kaimit/Folio/releases/tag/v1.2) · [网站开发文档](website/README.md)
+[访问官网](https://foliopdfapp.com/) · [下载 Mac 版](https://foliopdfapp.com/#download) · [安装与校验](https://foliopdfapp.com/#install) · [网站开发文档](website/README.md)
 
-Folio 1.2 可免费下载，无需登录。适用于 Apple 芯片 Mac 和 macOS 14 以上系统。发布包采用本地签名，未经 Apple 公证，首次打开请参考[安装指南](https://foliopdfapp.com/#install)。
+登录 Folio 网站账户即可免费下载 Mac 版 1.2，无需购买会员。本机阅读和编辑 PDF 无需登录。适用于 Apple 芯片 Mac 和 macOS 14 以上系统。发布包采用本地签名，未经 Apple 公证，首次打开请参考[安装指南](https://foliopdfapp.com/#install)。
 
 [网页会员与摘录本](https://foliopdfapp.com/#pricing) 独立于本地阅读器。网站不自动收集文档、批注或模型密钥。
 

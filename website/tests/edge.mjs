@@ -5,6 +5,7 @@ import {build} from 'esbuild';
 import {Miniflare, Response, convertV4MiniflareOptions} from 'miniflare';
 import {merchantPair} from '../scripts/merchant-keys.mjs';
 import {publicPart,ticket} from '../scripts/admin-mac.mjs';
+import {macFile} from '../src/mac-download.js';
 
 const keyPair=()=>generateKeyPairSync('rsa',{modulusLength:2048,
   privateKeyEncoding:{type:'pkcs8',format:'pem'},publicKeyEncoding:{type:'spki',format:'pem'}});
@@ -26,6 +27,12 @@ test('real Workers runtime with disposable SQLite, simulated merchants and no in
     cf:false, durableObjectsPersist:false, workers:[{name:'folio-test',
     modules:true, script:bundle.outputFiles[0].text, compatibilityDate:'2026-06-01',
     durableObjects:{LEDGER:{className:'FolioLedger',useSQLite:true}},
+    serviceBindings:{ASSETS:req=>{
+      const path=new URL(req.url).pathname;
+      if(path==='/downloads/'+macFile)return new Response(req.method==='HEAD'?null:'test ZIP');
+      if(path==='/downloads/SHA256SUMS.txt')return new Response('test hash');
+      return new Response(null,{status:404});
+    }},
     bindings:{SITE_ORIGIN:site,MONTH_CENTS:'990',YEAR_CENTS:'9900',MEMBER_NOTES:'enabled',FOLIO_ADMIN_PUBLIC_KEY:publicPart(owner),
       FOLIO_CHECKOUT:'live',PAY_CHANNELS:'alipay,wechat',
       ALIPAY_APP_ID:'fixture-app',ALIPAY_SELLER_ID:'fixture-seller',ALIPAY_PRIVATE_KEY:keys.privatePEM,ALIPAY_PUBLIC_KEY:keys.publicPEM,
@@ -50,11 +57,22 @@ test('real Workers runtime with disposable SQLite, simulated merchants and no in
     assert.equal(res.status,200,path);
     return res.json();
   }
+  const download=(options={})=>mf.dispatchFetch(site+'/downloads/'+macFile,{redirect:'manual',headers:{cookie},...options});
+  const gated=await download();
+  assert.equal(gated.status,303);assert.equal(gated.headers.get('Location'),site+'/#download');
+  assert.equal((await mf.dispatchFetch(site+'/downloads/SHA256SUMS.txt')).status,200);
   const signedUp=await api('auth/register-code',{name:'Local fixture'});
   assert.equal((await api('session')).user.nickname,'Local fixture');
   assert.equal((await api('auth/begin',{kind:'attach'})).options.rp.id,'folio.example.test');
   cookie='';
   await api('auth/login-code',{code:signedUp.code});
+  assert.equal((await download({method:'HEAD'})).status,200);
+  const freeDownload=await download();
+  assert.equal(freeDownload.status,200);
+  assert.equal(await freeDownload.text(),'test ZIP');
+  assert.equal(freeDownload.headers.get('cache-control'),'private, no-store');
+  const resumed=await download({headers:{cookie,Range:'bytes=4-'}});
+  assert.equal(resumed.status,206);assert.equal(await resumed.text(),' ZIP');
   const order=await api('orders',{term:'month',cents:990,channel:'alipay'});
   assert.equal(new URL(order.url).hostname,'openapi.alipay.com');
   assert.equal((await api('session')).user.until,0);
@@ -75,7 +93,14 @@ test('real Workers runtime with disposable SQLite, simulated merchants and no in
   assert.equal((await mf.dispatchFetch(site+'/api/admin/overview',{headers:{cookie}})).status,401);
   await api('admin/mac',{ticket:ticket(owner,site)});
   assert.match(cookie,/^__Host-folio_admin=/);
+  assert.equal((await download()).status,303);
   const board=await api('admin/overview');
+  assert.deepEqual(board.downloads,{today:1,accounts:1});
+  const accounts=await api('admin/downloads',{});
+  assert.equal(accounts.total,1);assert.equal(accounts.rows[0].nickname,'Local fixture');
+  const events=await api('admin/downloads',{member:accounts.rows[0].member,view:'events'});
+  assert.equal(events.requests,1);assert.equal(events.rows[0].version,'1.2');
+  assert.equal((await api('admin/members',{status:'downloaded'})).rows[0].macCount,1);
   assert.equal(board.money.allCents,990);
   assert.equal(board.people.monthly,1);
   assert.equal(board.people.active,1);
@@ -90,4 +115,5 @@ test('real Workers runtime with disposable SQLite, simulated merchants and no in
   cookie=readerCookie;
   await api('auth/logout',{});
   assert.equal((await api('session')).user,null);
+  assert.equal((await download({headers:{cookie:readerCookie}})).status,303);
 });

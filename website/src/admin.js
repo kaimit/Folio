@@ -106,7 +106,7 @@ export async function admin(db,req,env,action,input,{origin,local,address,now}) 
   if (!post && action === 'overview') {
     return json({...overview(db,now,env),expires:current.expires,hasPasskey:!!passkey(),enrolUntil:current.can_enrol_until});
   }
-  if (post && ['members','orders'].includes(action)) {
+  if (post && ['members','orders','downloads'].includes(action)) {
     db.limit('admin:lists:'+hash,100,60000,now);
     return json(records(db,action,input,now));
   }

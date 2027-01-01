@@ -18,7 +18,7 @@ async function api(action,data) {
   const result=await reply.json();
   if(!reply.ok) {
     const err=Object.assign(new Error(),{status:reply.status,folio:result.error});
-    if(reply.status===401 && ['orders','members'].includes(action))lock('登录已到期，请重新登录。');
+    if(reply.status===401 && ['orders','members','downloads'].includes(action))lock('登录已到期，请重新登录。');
     throw err;
   }
   return result;

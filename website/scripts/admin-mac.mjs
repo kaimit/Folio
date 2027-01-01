@@ -59,11 +59,16 @@ async function verifyLive(key) {
   try {
     const data=await (await request('overview',null,cookie)).json();
     if(data.series.length!==30 || !Number.isSafeInteger(data.people.total)||!Number.isSafeInteger(data.money.allCents)) throw Error('Summary unavailable');
-    for(const section of ['members','orders']){
+    if(!Number.isSafeInteger(data.downloads.today)||!Number.isSafeInteger(data.downloads.accounts))throw Error('Download summary unavailable');
+    for(const section of ['members','orders','downloads']){
       const page=await (await request(section,{page:1},cookie)).json();
       if(!Array.isArray(page.rows)||page.rows.length>20)throw Error('Page unavailable');
+      if(section==='downloads'){
+        const events=await (await request(section,{view:'events'},cookie)).json();
+        if(page.total!==page.accounts||events.total!==events.requests||!Array.isArray(events.rows))throw Error('Download history unavailable');
+      }
     }
-    console.log('管理员登录、概览、用户与订单分页正常。收款渠道数为 '+data.channels.length+'。');
+    console.log('管理员登录、概览、用户、订单、下载账户汇总及逐次记录正常。收款渠道数为 '+data.channels.length+'。');
   } finally {await request('logout',{},cookie);}
   const denied=await fetch(api+'overview',{headers:{Cookie:cookie},redirect:'error',signal:AbortSignal.timeout(14000)});
   if(denied.status!==401)throw Error('Logout failed');

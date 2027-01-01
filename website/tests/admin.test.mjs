@@ -20,7 +20,7 @@ test('reader and owner sessions never substitute for each other, and absent conf
   assert.equal((await new Client(db).send('admin/overview')).status,503);
   const reader=new Client(db,config);
   await reader.register('Folio 网站管理员');
-  for (const path of ['overview','members','orders']) {
+  for (const path of ['overview','members','orders','downloads']) {
     const result=await reader.send('admin/'+path,path==='overview'?undefined:{});
     assert.equal(result.status,401);
     assert.deepEqual(Object.keys(result.body),['error']);
@@ -155,7 +155,7 @@ test('literal list search, bounded pagination and private fields never returned'
   assert.equal((await client.send('admin/orders',{range:'unknown'})).status,400);
   assert.equal((await client.send('admin/members',{page:0})).status,400);
   assert.equal((await client.send('admin/orders',{page:98})).body.page,2);
-  for(const [path,body] of [['overview',undefined],['members',{}],['orders',{}]]){
+  for(const [path,body] of [['overview',undefined],['members',{}],['orders',{}],['downloads',{}],['downloads',{view:'events'}]]){
     const response=await client.send('admin/'+path,body);
     assert.equal(response.status,200);
     assert.doesNotMatch(JSON.stringify(response.body),/private-|code_hash|transaction_id|secret-hash|credentials|public_key/);
