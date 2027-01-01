@@ -28,7 +28,8 @@ test('configuration accepts independent channels only and cannot replace account
   assert.deepEqual(validate({OTP_SMS_DAILY_LIMIT:'0'}),{OTP_SMS_DAILY_LIMIT:'0'});
   for(const input of [{},null,[],{...phone,FOLIO_OTP_SECRET},{...phone,FOLIO_ADMIN_PUBLIC_KEY:'change'},
       {...mail,FOLIO_CHECKOUT:'live'},{...mail,RESEND_API_KEY:'<missing>'},{...mail,OTP_EMAIL_DAILY_LIMIT:'-5'},
-      {...phone,ALIYUN_SMS_TEMPLATE:'not-a-template'},{...phone,ALIYUN_SMS_KEY_ID:''},{OTP_EMAIL_DAILY_LIMIT:'10'}]) {
+      {...phone,VOLC_SMS_TEMPLATE_ID:'not-a-template'},{...phone,VOLC_SMS_ACCESS_KEY_ID:''},
+      {...phone,VOLC_SMS_SIGN:'【本机模拟】'},{...phone,VOLC_SMS_ACCOUNT:''},{OTP_EMAIL_DAILY_LIMIT:'10'}]) {
     assert.throws(()=>validate(input));
   }
 });
@@ -40,7 +41,10 @@ test('OTP methods stay off until their own sender, secret and explicit budget ar
   assert.deepEqual(loginMethods({...config,OTP_SMS_DAILY_LIMIT:'0'}),['email']);
   assert.deepEqual(loginMethods({...config,RESEND_API_KEY:''}),['sms']);
   assert.deepEqual(loginMethods({...config,FOLIO_OTP_SECRET:'short'}),[]);
-  assert.deepEqual(loginMethods({...config,OTP_EMAIL_DAILY_LIMIT:'2.5',ALIYUN_SMS_TEMPLATE:''}),[]);
+  assert.deepEqual(loginMethods({...config,OTP_EMAIL_DAILY_LIMIT:'2.5',VOLC_SMS_TEMPLATE_ID:''}),[]);
+  for (const key of ['VOLC_SMS_ACCESS_KEY_ID','VOLC_SMS_ACCESS_KEY_SECRET','VOLC_SMS_SIGN','VOLC_SMS_ACCOUNT','VOLC_SMS_TEMPLATE_ID']) {
+    assert.deepEqual(loginMethods({...config,[key]:''}),['email']);
+  }
   assert.equal((await send(new Client(db))).status,503);
   for (const contact of ['x@y','a..b@mail.co','x@-y.z.com','multiple@x.com,foo@x.com','x@y.z\nBcc: a@x.com']) {
     assert.equal((await send(a,{...email,contact})).status,400);
@@ -100,19 +104,26 @@ test('legacy member binds both channels and retains membership, notes, downloads
     assert.equal((await verify(a,bind,code)).status,200);
     assert.equal((await send(a,bind)).status,409);
   }
-  const {address,req}=out[0];
+  const {address,req,body,code}=out[0];
   assert.equal(address,'13800001234');
-  const url=new URL(req.url),params=url.searchParams;
-  assert.equal(params.get('ReturnVerifyCode'),'true');
-  assert.equal(params.get('CodeLength'),'6');
-  assert.equal(params.get('CountryCode'),'86');
-  assert.deepEqual(JSON.parse(params.get('TemplateParam')),{code:'##code##',min:'5'});
-  const signed='host;x-acs-action;x-acs-content-sha256;x-acs-date;x-acs-signature-nonce;x-acs-version';
-  const canonical=signed.split(';').map(h=>h+':'+req.headers.get(h)).join('\n');
+  assert.equal(req.url,'https://sms.volcengineapi.com/?Action=SendSms&Version=2020-01-01');
+  assert.match(code,/^\d{6}$/);
+  assert.deepEqual(JSON.parse(body),{PhoneNumbers:address,TemplateID:config.VOLC_SMS_TEMPLATE_ID,
+    TemplateParam:JSON.stringify({code}),SmsAccount:config.VOLC_SMS_ACCOUNT,Sign:config.VOLC_SMS_SIGN});
+  assert.equal(req.headers.get('content-type'),'application/json;charset=utf-8');
+  const signed='host;x-content-sha256;x-date';
+  const stamp=req.headers.get('x-date');
+  assert.match(stamp,/^\d{8}T\d{6}Z$/);
   const sha=str=>createHash('sha256').update(str).digest('hex');
-  const message='POST\n/\n'+url.search.slice(1)+'\n'+canonical+'\n\n'+signed+'\n'+sha('');
-  const signature=createHmac('sha256',config.ALIYUN_SMS_KEY_SECRET).update('ACS3-HMAC-SHA256\n'+sha(message)).digest('hex');
-  assert.equal(req.headers.get('Authorization'),'ACS3-HMAC-SHA256 Credential=simulated-sms,SignedHeaders='+signed+',Signature='+signature);
+  const hash=sha(body);
+  assert.equal(req.headers.get('x-content-sha256'),hash);
+  const message='POST\n/\nAction=SendSms&Version=2020-01-01\nhost:sms.volcengineapi.com\nx-content-sha256:'+hash+
+    '\nx-date:'+stamp+'\n\n'+signed+'\n'+hash;
+  const scope=stamp.slice(0,8)+'/cn-north-1/volcSMS/request';
+  const key=scope.split('/').reduce((key,part)=>createHmac('sha256',key).update(part).digest(),config.VOLC_SMS_ACCESS_KEY_SECRET);
+  const signature=createHmac('sha256',key).update(['HMAC-SHA256',stamp,scope,sha(message)].join('\n')).digest('hex');
+  assert.equal(req.headers.get('Authorization'),'HMAC-SHA256 Credential=simulated-sms/'+scope+
+    ', SignedHeaders='+signed+', Signature='+signature);
   assert.equal((await a.send('session')).body.user.contacts.sms,'138****1234');
   resetCooldown(db);
   for (const method of [email,{...sms,contact:address}]) {
@@ -172,11 +183,34 @@ test('provider errors fail closed and the daily cap is reserved before the netwo
   assert.equal(failure.status,503);
   assert.ok(!failure.cookie && !JSON.stringify(failure.body).includes('private'));
   assert.equal((await send(b,{...email,contact:'other@example.test'})).status,429);
-  fetch.mock.mockImplementation(async()=>Response.json({Success:false,Code:'OK',Model:{VerifyCode:'123456'}}));
+  fetch.mock.mockImplementation(async()=>Response.json({ResponseMetadata:{Action:'SendSms',RequestId:'test',
+    Error:{Code:'RE:0001',Message:'private request details'}},Result:{MessageID:['could-look-successful']}}));
   assert.equal((await send(a,sms)).status,503);
   assert.equal(db.one('SELECT COUNT(*) n FROM otp_challenges').n,0);
   assert.equal(out.length,0);
   assert.equal(fetch.mock.callCount(),2);
+});
+
+test('Volcengine requires a successful SendSms acknowledgement for exactly one recipient',async t=>{
+  const {a,fetch,db}=setup(t);
+  const ack={ResponseMetadata:{RequestId:'test',Action:'SendSms'},Result:{MessageID:['accepted']}};
+  for (const [i,bad] of [
+    {},{Result:ack.Result},{...ack,ResponseMetadata:{Action:'SendSms'}},
+    {...ack,ResponseMetadata:{RequestId:'test',Action:'Other'}},
+    {...ack,Result:{MessageID:[]}}, {...ack,Result:{MessageID:['   ']}},
+    {...ack,Result:{MessageID:['one','two']}},{...ack,Result:{MessageID:'invalid'}},
+    {...ack,ResponseMetadata:{...ack.ResponseMetadata,Error:{Code:'RE:0005',Message:'private'}}}
+  ].entries()) {
+    fetch.mock.mockImplementation(async()=>Response.json(bad));
+    const res=await send(a,{...sms,contact:'1380000111'+i});
+    assert.equal(res.status,503);
+    assert.equal(res.cookie,null);
+    assert.doesNotMatch(JSON.stringify(res.body),/private|RE:0005/);
+  }
+  assert.equal(db.one('SELECT COUNT(*) n FROM otp_challenges').n,0);
+  assert.equal(db.one('SELECT COUNT(*) n FROM accounts').n,0);
+  assert.equal((await send(a,{...sms,contact:'13800001111,13900002222'})).status,400);
+  assert.equal(fetch.mock.callCount(),9);
 });
 
 test('binding requires the original signed-in session, and a changed contact key fails closed',async t=>{

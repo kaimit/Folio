@@ -12,7 +12,8 @@ const project=realpathSync(join(site,'..'));
 const worker='folio-pdf-app';
 const groups={
   email:['OTP_EMAIL_DAILY_LIMIT','FOLIO_EMAIL_FROM','RESEND_API_KEY'],
-  sms:['OTP_SMS_DAILY_LIMIT','ALIYUN_SMS_KEY_ID','ALIYUN_SMS_KEY_SECRET','ALIYUN_SMS_SIGN','ALIYUN_SMS_TEMPLATE']
+  sms:['OTP_SMS_DAILY_LIMIT','VOLC_SMS_ACCESS_KEY_ID','VOLC_SMS_ACCESS_KEY_SECRET','VOLC_SMS_ACCOUNT',
+    'VOLC_SMS_SIGN','VOLC_SMS_TEMPLATE_ID']
 };
 const allowed=Object.values(groups).flat();
 const ensure=(test,message)=>{if(!test) throw new Error(message);};
@@ -30,9 +31,9 @@ export function validate(input) {
   for(const [method,keys] of Object.entries(groups)) {
     if (!keys.some(k=>k in values)) continue;
     if (values[keys[0]]==='0' && keys.slice(1).every(k=>!(k in values))) continue;
-    ensure(active.includes(method),method==='email'?'邮件配置不完整，请检查发件地址和每日限额。':'短信配置不完整，请检查签名、模板和每日限额。');
+    ensure(active.includes(method),method==='email'?'邮件配置不完整，请检查发件地址和每日限额。':'请检查火山引擎短信密钥、消息组、签名、ST_ 模板编号和每日限额。');
     if (method==='email') ensure(/^re_[a-zA-Z0-9_-]{12,}$/.test(values.RESEND_API_KEY),'请使用有效的 Resend 发送密钥。');
-    if (method==='sms') ensure(/^\d{4,16}$/.test(values.ALIYUN_SMS_TEMPLATE),'请使用阿里云短信认证的赠送模板编号。');
+    if (method==='sms') ensure(!/[【】]/.test(values.VOLC_SMS_SIGN),'请填入审核通过的签名文字，不要加【】。');
   }
   return values;
 }

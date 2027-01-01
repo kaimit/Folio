@@ -10,8 +10,9 @@ export function loginMethods(env) {
   const methods = [];
   if (dailyLimit(env,'email') && env.RESEND_API_KEY && /^[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(env.FOLIO_EMAIL_FROM))
     methods.push('email');
-  if (dailyLimit(env,'sms') && env.ALIYUN_SMS_KEY_ID && env.ALIYUN_SMS_KEY_SECRET &&
-    env.ALIYUN_SMS_SIGN && env.ALIYUN_SMS_TEMPLATE) methods.push('sms');
+  if (dailyLimit(env,'sms') && env.VOLC_SMS_ACCESS_KEY_ID && env.VOLC_SMS_ACCESS_KEY_SECRET &&
+    env.VOLC_SMS_SIGN && /^[\w-]+$/.test(env.VOLC_SMS_ACCOUNT || '') &&
+    /^ST_[\w-]+$/.test(env.VOLC_SMS_TEMPLATE_ID || '')) methods.push('sms');
   return methods;
 }
 
@@ -49,33 +50,43 @@ async function email(env,address,ttl,bind) {
 
 const hex = buffer => Array.from(new Uint8Array(buffer),n=>n.toString(16).padStart(2,'0')).join('');
 const sha256 = async value => hex(await crypto.subtle.digest('SHA-256',bytes.encode(value)));
-const encode = value => encodeURIComponent(value).replace(/[!'()*]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase());
+async function hmac(secret,value) {
+  const key=await crypto.subtle.importKey('raw',secret,{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  return crypto.subtle.sign('HMAC',key,bytes.encode(value));
+}
 
-// Aliyun PNVS uses RPC POST with a signed query. Let PNVS generate the code so it never enters the URL.
-async function sms(env,address,ttl) {
-  const host = 'dypnsapi.aliyuncs.com';
-  const args = {PhoneNumber:address,CountryCode:'86',SignName:env.ALIYUN_SMS_SIGN,TemplateCode:env.ALIYUN_SMS_TEMPLATE,
-    TemplateParam:JSON.stringify({code:'##code##',min:String(ttl/60)}),CodeLength:6,ValidTime:ttl,
-    Interval:60,CodeType:1,ReturnVerifyCode:true};
-  const query = Object.keys(args).sort().map(k=>k+'='+encode(args[k])).join('&');
-  const headers = {host,'x-acs-action':'SendSmsVerifyCode','x-acs-version':'2017-05-25',
-    'x-acs-date':new Date().toISOString().slice(0,19)+'Z','x-acs-signature-nonce':crypto.randomUUID(),
-    'x-acs-content-sha256':await sha256('')};
-  const names = Object.keys(headers).sort();
-  const signed = names.join(';');
-  const canonical = ['POST','/',query,names.map(n=>n+':'+headers[n]+'\n').join(''),signed,headers['x-acs-content-sha256']].join('\n');
-  const algorithm = 'ACS3-HMAC-SHA256';
-  const key = await crypto.subtle.importKey('raw',bytes.encode(env.ALIYUN_SMS_KEY_SECRET),{name:'HMAC',hash:'SHA-256'},false,['sign']);
-  const signature = hex(await crypto.subtle.sign('HMAC',key,bytes.encode(algorithm+'\n'+await sha256(canonical))));
-  headers.Authorization = algorithm+' Credential='+env.ALIYUN_SMS_KEY_ID+',SignedHeaders='+signed+',Signature='+signature;
-  const result = await post('https://'+host+'/?'+query,headers);
-  if (result?.Code === 'OK' && result.Success === true) return result.Model?.VerifyCode;
+// Volcengine SMS OpenAPI v4. Keep credentials, the recipient and the OTP out of the URL.
+async function sms(env,address) {
+  if (!/^1[3-9]\d{9}$/.test(address)) return;
+  const code=sixDigits();
+  const body=JSON.stringify({SmsAccount:env.VOLC_SMS_ACCOUNT,Sign:env.VOLC_SMS_SIGN,
+    TemplateID:env.VOLC_SMS_TEMPLATE_ID,TemplateParam:JSON.stringify({code}),PhoneNumbers:address});
+  const host='sms.volcengineapi.com', query='Action=SendSms&Version=2020-01-01';
+  const date=new Date().toISOString().replace(/[:-]|\.\d{3}/g,'');
+  const scope=[date.slice(0,8),'cn-north-1','volcSMS','request'];
+  const hash=await sha256(body);
+  const headers={host,'x-content-sha256':hash,'x-date':date};
+  const signed=Object.keys(headers).join(';');
+  const block=Object.entries(headers).map(([key,value])=>key+':'+value+'\n').join('');
+  const canonical=['POST','/',query,block,signed,hash].join('\n');
+  const input=['HMAC-SHA256',date,scope.join('/'),await sha256(canonical)].join('\n');
+  let key=bytes.encode(env.VOLC_SMS_ACCESS_KEY_SECRET);
+  for (const part of scope) key=await hmac(key,part);
+  const signature=hex(await hmac(key,input));
+  headers.Authorization='HMAC-SHA256 Credential='+env.VOLC_SMS_ACCESS_KEY_ID+'/'+scope.join('/')+
+    ', SignedHeaders='+signed+', Signature='+signature;
+  headers['Content-Type']='application/json;charset=utf-8';
+  const result=await post('https://'+host+'/?'+query,headers,body);
+  // SendSms can return a business error with HTTP 200 and a MessageID array.
+  const metadata=result?.ResponseMetadata, ids=result?.Result?.MessageID;
+  if (metadata?.RequestId && metadata.Action==='SendSms' && !metadata.Error &&
+      Array.isArray(ids) && ids.length===1 && typeof ids[0]==='string' && ids[0].trim()) return code;
 }
 
 export async function deliver(env,channel,address,ttl,bind) {
   check(loginMethods(env).includes(channel),503,'验证码登录暂时不可用。');
   try {
-    const code = await (channel === 'email' ? email(env,address,ttl,bind) : sms(env,address,ttl));
+    const code = await (channel === 'email' ? email(env,address,ttl,bind) : sms(env,address));
     if (typeof code === 'string' && /^\d{6}$/.test(code)) return code;
   } catch {
     // Provider errors may include destinations, credentials or OTPs. Never surface or log them.

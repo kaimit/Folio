@@ -29,14 +29,21 @@
 }
 ```
 
-**短信**使用阿里云[短信认证](https://help.aliyun.com/zh/pnvs/use-cases/sms-verify-for-individual-developers)，仅支持中国大陆 +86。填写专用 RAM 用户的访问密钥，仅授权 `dypns:SendSmsVerifyCode`。从控制台选择含 code 和 min 两个变量、适合身份验证的赠送签名和模板。使用[发送短信验证码接口](https://help.aliyun.com/zh/pnvs/developer-reference/api-dypnsapi-2017-05-25-sendsmsverifycode)生成 6 位数字，服务端仅短暂接收明文，随后按与邮件相同的规则验证。短信可能按发送量收费，请先确认账户资费并设置服务商侧预算。
+**短信**使用[火山引擎国内短信](https://console.volcengine.com/sms/overview)。Folio 仅接收中国大陆 +86 手机号，在网站侧生成、核验 6 位数字，5 分钟有效。每次调用 [SendSms](https://docs.volcengine.com/docs/sms-service/send-sms-send-sms-1?lang=zh) 只发送给一个号码。手机号和验证码都放在 HTTPS 请求体中。
+
+1. 在正确的火山引擎账号中开通「国内短信」，核对[按量资费](https://docs.volcengine.com/docs/sms-service/chinese-sms-1?lang=zh)，设置服务商侧费用控制。开通和发信分开进行。
+2. 在「消息组管理」选择允许发送国内验证码的消息组，复制消息组 ID。按[签名规范](https://docs.volcengine.com/docs/sms-service/signature-mode-ration-specification?lang=zh)准备主体资质并申请签名。填写审核通过且允许该消息组使用的签名正文，省略【】。
+3. 申请「国内验证码」模板，使用一个名为 `code` 的变量，文字中固定有效期 5 分钟。待[模板审核](https://docs.volcengine.com/docs/sms-service/template-mode-ration-specification?lang=zh)通过后填写模板 ID。建议模板为「您的验证码是 ${code}，5 分钟内有效。请勿向他人透露。如非本人操作，请忽略。」用于登录和绑定手机号。
+4. 为服务端创建只允许短信发送的专用 IAM 凭据。不要复用主账号、开发环境或其他产品的通用密钥。Folio 固定请求 `sms.volcengineapi.com`，签名服务为 `volcSMS`，区域为 `cn-north-1`，接口版本为 `2020-01-01`。
+5. 用下方字段配置。只有服务商返回无错误的响应和单个有效消息 ID 时，官网才会提示用户输入验证码。平台受理不代表终端已收到短信，请通过服务商发送记录核实。不要在日志中输出请求体。
 
 ```json
 {
-  "ALIYUN_SMS_KEY_ID": "<专用访问密钥 ID>",
-  "ALIYUN_SMS_KEY_SECRET": "<专用访问密钥 Secret>",
-  "ALIYUN_SMS_SIGN": "<赠送签名>",
-  "ALIYUN_SMS_TEMPLATE": "<赠送模板编号>",
+  "VOLC_SMS_ACCESS_KEY_ID": "<短信专用 Access Key ID>",
+  "VOLC_SMS_ACCESS_KEY_SECRET": "<短信专用 Secret Access Key>",
+  "VOLC_SMS_ACCOUNT": "<短信消息组 ID>",
+  "VOLC_SMS_SIGN": "<审核通过的签名正文>",
+  "VOLC_SMS_TEMPLATE_ID": "<ST_ 开头的验证码模板 ID>",
   "OTP_SMS_DAILY_LIMIT": "10"
 }
 ```
