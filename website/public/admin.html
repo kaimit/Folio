@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <meta name="referrer" content="no-referrer">
+  <title>管理后台 · Folio</title>
+  <link rel="icon" href="/assets/folio.png">
+  <link rel="stylesheet" href="admin.css">
+  <script type="module" src="admin.js"></script>
+</head>
+<body>
+  <svg class="icons" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a6 5 0 0 1 6-5h2a6 5 0 0 1 6 5v1m-1-15a3.5 3.5 0 0 1 0 6.5m3 3a5 5 0 0 1 4 5"/></symbol>
+    <symbol id="i-bill" viewBox="0 0 24 24"><path d="M5 2h14v20l-3.5-2.5L12 22l-3.5-2.5L5 22zM9 7h6m-6 5h6"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M4 20 20 4M6 4h14v14"/></symbol>
+    <symbol id="i-exit" viewBox="0 0 24 24"><path d="M10 4H4v16h6m0-8h12m-5-5 5 5-5 5"/></symbol>
+    <symbol id="i-reload" viewBox="0 0 24 24"><path d="M20 10A8 8 0 1 0 18 18m2-14v6h-6"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="8" r="3"/><path d="M2 19v-1a6 5 0 0 1 6-5h1q2 0 3 1"/><circle cx="17.5" cy="8" r="3.2"/><path d="M17.5 11.2V20m0-2h3m-3-3h2"/></symbol>
+    <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M20 8H5.5a2.5 2.5 0 1 1 0-5H18v5M3 5.5V18a2 2 0 0 0 2 2h15V8M20 12h-4a2 2 0 0 0 0 4h4"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-14 4h2m3 0h2m3 0h1m-11 3h2m3 0h2"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="m12 2 2.8 7 7.2 3-7.2 2.8-2.8 7.2-2.8-7.2L2 12l7.2-3Z"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  </svg>
+
+  <main id="gate">
+    <div class="welcome">
+      <section class="cover">
+        <a class="brand" href="/"><img src="/assets/folio.png" width="39" height="39" alt="">Folio</a>
+        <h1>管理后台</h1>
+        <p>查看会员变化、订单与收款记录</p>
+      </section>
+      <section class="access">
+        <span class="key-art"><svg aria-hidden="true"><use href="#i-key"/></svg></span>
+        <h2>管理员登录</h2>
+        <p>已绑定通行密钥的设备，可用指纹、面容或设备密码登录。</p>
+        <button id="passkey" disabled class="primary"><svg aria-hidden="true"><use href="#i-key"/></svg>使用通行密钥</button>
+        <p id="login-note" role="status" aria-live="polite">正在检查登录状态…</p>
+        <div class="first-time"><b>首次登录</b><p>在已授权的 Mac 上双击「Folio 管理后台.command」。进入后台后可在「登录与安全」中绑定通行密钥。</p></div>
+        <a href="/" class="return">返回 Folio 官网 <svg aria-hidden="true"><use href="#i-up"/></svg></a>
+        <noscript>请启用 JavaScript 后再登录。</noscript>
+      </section>
+    </div>
+  </main>
+
+  <div class="shell" id="shell" hidden>
+    <aside>
+      <div class="identity"><a class="brand" href="/admin/"><img src="/assets/folio.png" width="38" height="38" alt="">Folio</a><span>管理后台</span></div>
+      <nav aria-label="后台页面">
+        <a href="#overview"><svg aria-hidden="true"><use href="#i-grid"/></svg>运营概览</a>
+        <a href="#members"><svg aria-hidden="true"><use href="#i-users"/></svg>用户与会员</a>
+        <a href="#orders"><svg aria-hidden="true"><use href="#i-bill"/></svg>交易订单</a>
+      </nav>
+      <div class="utility">
+        <a class="website" href="/" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#i-up"/></svg>访问官网</a>
+        <button id="security" aria-label="登录与安全"><svg aria-hidden="true"><use href="#i-key"/></svg><span>登录与安全</span></button>
+        <button id="logout" aria-label="退出登录"><svg aria-hidden="true"><use href="#i-exit"/></svg><span>退出登录</span></button>
+      </div>
+    </aside>
+    <main class="main">
+      <header>
+        <div><h1 id="page-title"></h1><p id="today"></p></div>
+        <div class="controls"><span id="last"></span><button class="outline" id="reload"><svg aria-hidden="true"><use href="#i-reload"/></svg>刷新</button></div>
+      </header>
+      <p id="error" role="alert"></p>
+      <div id="page"></div>
+      <footer>北京时间（UTC+8）<span>·</span> 金额以人民币计，实际结算请核对商户账单。</footer>
+    </main>
+  </div>
+  <dialog id="modal" aria-labelledby="dialog-title">
+    <div class="heading"><h2 id="dialog-title"></h2><button id="close" aria-label="关闭"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <div id="dialog-body"></div>
+    <p id="dialog-status" role="status"></p>
+  </dialog>
+</body>
+</html>

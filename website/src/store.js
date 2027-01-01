@@ -13,6 +13,15 @@ const schema = [
   'CREATE INDEX IF NOT EXISTS throttle_expiry ON throttle(expires)',
   'CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY, uid TEXT NOT NULL REFERENCES accounts(id), channel TEXT NOT NULL, term TEXT NOT NULL, cents INTEGER NOT NULL, created INTEGER NOT NULL, due INTEGER NOT NULL, paid INTEGER, transaction_id TEXT, paid_until INTEGER, UNIQUE(channel,transaction_id))',
   'CREATE INDEX IF NOT EXISTS order_owner ON orders(uid,created DESC)',
+  'CREATE INDEX IF NOT EXISTS paid_by_account ON orders(uid,paid_until DESC) WHERE paid IS NOT NULL',
+  'CREATE INDEX IF NOT EXISTS order_by_date ON orders(created DESC,id)',
+  'CREATE INDEX IF NOT EXISTS paid_by_date ON orders(paid) WHERE paid IS NOT NULL',
+  'CREATE INDEX IF NOT EXISTS expiry_by_account ON accounts(paid_until)',
+  'CREATE INDEX IF NOT EXISTS registrations ON accounts(joined DESC,id)',
+  'CREATE TABLE IF NOT EXISTS owner_sessions (hash TEXT PRIMARY KEY, owner TEXT NOT NULL, expires INTEGER NOT NULL, can_enrol_until INTEGER NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS owner_tickets (nonce TEXT PRIMARY KEY, expires INTEGER NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS owner_flows (hash TEXT PRIMARY KEY, owner TEXT NOT NULL, challenge TEXT NOT NULL, enrol_session TEXT, expires INTEGER NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS owner_keys (owner TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE, public_key TEXT NOT NULL, counter INTEGER NOT NULL)',
   'CREATE TABLE IF NOT EXISTS clips (id TEXT PRIMARY KEY, uid TEXT NOT NULL REFERENCES accounts(id), title TEXT NOT NULL, content TEXT NOT NULL, tag TEXT NOT NULL, modified INTEGER NOT NULL)',
   'CREATE INDEX IF NOT EXISTS clip_owner ON clips(uid,modified DESC)'
 ];
@@ -28,7 +37,7 @@ export class Store {
   one(q,...args) { return this.many(q,...args)[0]; }
   sweep(now) {
     if (now < this.lastSweep + 300000) return;
-    for (const table of ['sessions','challenges','throttle']) {
+    for (const table of ['sessions','challenges','throttle','owner_sessions','owner_tickets','owner_flows']) {
       this.run('DELETE FROM ' + table + ' WHERE expires <= ?',now);
     }
     this.lastSweep = now;

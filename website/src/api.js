@@ -1,4 +1,5 @@
 import {auth, sessionUser} from './auth.js';
+import {admin} from './admin.js';
 import {day, check, digest, isLocal, json, Problem, readText, text} from './utils.js';
 import {alipayNotification, wechatNotification, checkout, reconcile, offers} from './payments.js';
 
@@ -37,7 +38,8 @@ async function run(db,req,env) {
     check(req.headers.get('origin') === origin && req.headers.get('x-folio-request') === '1',403,'请从 Folio 官网页面重试。');
     check(req.headers.get('content-type')?.split(';')[0] === 'application/json',415);
   }
-  const {user,hash} = await sessionUser(db,req,local,now);
+  const isAdmin = path.startsWith('/api/admin/');
+  const {user,hash} = isAdmin ? {} : await sessionUser(db,req,local,now);
   if (!post && path === '/api/session') return json({user:user ? db.profile(user.id) : null, ...offers(env)});
   const address = await digest((req.headers.get('cf-connecting-ip') || 'local') + ':' + Math.floor(now/day));
   let input = {};
@@ -47,6 +49,7 @@ async function run(db,req,env) {
     catch (e) {if (e instanceof Problem) throw e; throw new Problem(400,'请求格式有误。');}
     check(input && typeof input === 'object' && !Array.isArray(input));
   }
+  if (isAdmin) return admin(db,req,env,path.slice('/api/admin/'.length),input,{now,origin,local,address});
   if (post && path.startsWith('/api/auth/')) {
     return auth(db,req,path.slice('/api/auth/'.length),input,{user,hash,now,origin,local,address});
   }

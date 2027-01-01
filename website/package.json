@@ -15,6 +15,8 @@
     "check": "npm run build && npm test && wrangler deploy --dry-run",
     "deploy": "npm run build && wrangler deploy",
     "merchant": "node scripts/merchant.mjs",
+    "admin": "node scripts/admin-mac.mjs open",
+    "admin:verify": "node scripts/admin-mac.mjs verify",
     "test:edge": "node --test tests/edge.mjs"
   },
   "dependencies": {

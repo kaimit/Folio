@@ -35,9 +35,9 @@ export function json(value, status = 200, cookie) {
   return new Response(JSON.stringify(value), {status, headers});
 }
 export const isLocal = url => ['localhost','127.0.0.1','[::1]'].includes(url.hostname);
-export function cookie(name, value, ttl, local = false) {
+export function cookie(name, value, ttl, local = false, sameSite = 'Lax') {
   return (local ? '' : '__Host-') + 'folio_' + name + '=' + value +
-    '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + ttl + (local ? '' : '; Secure');
+    '; Path=/; HttpOnly; SameSite=' + sameSite + '; Max-Age=' + ttl + (local ? '' : '; Secure');
 }
 export function readCookie(request, name, local) {
   const start = (local ? '' : '__Host-') + 'folio_' + name + '=';

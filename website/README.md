@@ -47,6 +47,10 @@ npm run deploy
 
 部署时使用已登录的 Cloudflare CLI。将密钥保存在 Worker Secrets 中，切勿放进 public、源码、开发截图或浏览器脚本。静态资源直接分发，账户和订单由服务端处理。SQLite 使用命名空间中的单个对象，适合当前规模。流量和存储额度见 [Workers 定价](https://developers.cloudflare.com/workers/platform/pricing/) 和 [Durable Objects 定价](https://developers.cloudflare.com/durable-objects/platform/pricing/)。
 
+## 网站管理
+
+[管理员使用指南](ADMIN.md) 包含首次登录、通行密钥、收入统计、用户与订单筛选和设备更换说明。管理员与读者账号分开验证。只读报表不会发起收款，也不发送付款提醒。
+
 ## 商户接入
 
 详见[收款配置](PAYMENTS.md)。服务端按月卡和年卡的当前定价创建订单。只有支付平台签名通过且商户、订单、金额等数据一致后，系统才会在同一个数据库事务内登记支付并延长会员期。支付返回网页只用于展示订单状态。登录后可以主动查询未确认的订单。

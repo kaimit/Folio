@@ -40,6 +40,14 @@ export default {
     }
     if (req.method !== 'GET' && req.method !== 'HEAD')
       return new Response('Method not allowed',{status:405,headers:{Allow:'GET, HEAD'}});
+    if (path === '/admin') return Response.redirect(url.origin + '/admin/',308);
+    if (path.startsWith('/admin/')) {
+      const asset = await env.ASSETS.fetch(req);
+      const out = new Response(asset.body, asset);
+      out.headers.set('X-Robots-Tag','noindex, nofollow, noarchive');
+      out.headers.set('Cache-Control','private, no-store');
+      return out;
+    }
     if (path.startsWith('/downloads/')) {
       const file = path.slice('/downloads/'.length);
       if (!Object.hasOwn(downloads,file)) return new Response('Not found',{status:404});

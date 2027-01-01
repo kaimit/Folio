@@ -4,11 +4,13 @@ import {generateKeyPairSync,randomBytes,sign} from 'node:crypto';
 import {build} from 'esbuild';
 import {Miniflare, Response, convertV4MiniflareOptions} from 'miniflare';
 import {merchantPair} from '../scripts/merchant-keys.mjs';
+import {publicPart,ticket} from '../scripts/admin-mac.mjs';
 
 const keyPair=()=>generateKeyPairSync('rsa',{modulusLength:2048,
   privateKeyEncoding:{type:'pkcs8',format:'pem'},publicKeyEncoding:{type:'spki',format:'pem'}});
 const merchant = keyPair(), provider = keyPair();
 const site = 'https://folio.example.test';
+const owner=generateKeyPairSync('ec',{namedCurve:'prime256v1'}).privateKey;
 const keys = merchantPair(merchant.privateKey,provider.publicKey);
 
 test('merchant key setup rejects a local public key or a private provider key',()=>{
@@ -24,7 +26,7 @@ test('real Workers runtime with disposable SQLite, simulated merchants and no in
     cf:false, durableObjectsPersist:false, workers:[{name:'folio-test',
     modules:true, script:bundle.outputFiles[0].text, compatibilityDate:'2026-06-01',
     durableObjects:{LEDGER:{className:'FolioLedger',useSQLite:true}},
-    bindings:{SITE_ORIGIN:site,MONTH_CENTS:'990',YEAR_CENTS:'9900',MEMBER_NOTES:'enabled',
+    bindings:{SITE_ORIGIN:site,MONTH_CENTS:'990',YEAR_CENTS:'9900',MEMBER_NOTES:'enabled',FOLIO_ADMIN_PUBLIC_KEY:publicPart(owner),
       FOLIO_CHECKOUT:'live',PAY_CHANNELS:'alipay,wechat',
       ALIPAY_APP_ID:'fixture-app',ALIPAY_SELLER_ID:'fixture-seller',ALIPAY_PRIVATE_KEY:keys.privatePEM,ALIPAY_PUBLIC_KEY:keys.publicPEM,
       WX_APP_ID:'wx-fixture',WX_MCH_ID:'1234567890',WX_SERIAL:'01234567',WX_API_V3_KEY:randomBytes(16).toString('hex'),
@@ -69,6 +71,23 @@ test('real Workers runtime with disposable SQLite, simulated merchants and no in
   const qr=await api('orders',{term:'year',cents:9900,channel:'wechat'});
   assert.equal(qr.qr,'weixin://wxpay/bizpayurl?pr=no-payment');
   assert.equal((await api('session')).user.until,after.user.until);
+  const readerCookie=cookie;
+  assert.equal((await mf.dispatchFetch(site+'/api/admin/overview',{headers:{cookie}})).status,401);
+  await api('admin/mac',{ticket:ticket(owner,site)});
+  assert.match(cookie,/^__Host-folio_admin=/);
+  const board=await api('admin/overview');
+  assert.equal(board.money.allCents,990);
+  assert.equal(board.people.monthly,1);
+  assert.equal(board.people.active,1);
+  assert.equal(board.series.length,30);
+  assert.equal((await api('admin/members',{status:'active'})).total,1);
+  assert.equal((await api('admin/orders',{status:'pending'})).rows[0].id,qr.id);
+  assert.equal((await api('admin/orders',{status:'paid'})).rows[0].id,order.id);
+  assert.equal((await mf.dispatchFetch(site+'/api/clips',{headers:{cookie}})).status,401);
+  const adminCookie=cookie;
+  await api('admin/logout',{});
+  assert.equal((await mf.dispatchFetch(site+'/api/admin/overview',{headers:{cookie:adminCookie}})).status,401);
+  cookie=readerCookie;
   await api('auth/logout',{});
   assert.equal((await api('session')).user,null);
 });
