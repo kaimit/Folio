@@ -6,6 +6,43 @@ import {macFile} from '../src/mac-download.js';
 import {generateKeyPairSync} from 'node:crypto';
 import {publicPart,ticket} from '../scripts/admin-mac.mjs';
 
+test('guest homepage carries only public settings and never reuses them for signed-in visitors',async t=>{
+  const html='<!doctype html><html lang="zh-CN"><body>Folio</body></html>';
+  const site='https://folio.example.test';
+  const mf=await localWorker({
+    bindings:{OTP_SMS_DAILY_LIMIT:'0'},
+    assets:req=>{
+      if (req.headers.has('if-none-match') || req.headers.has('if-modified-since')) {
+        return new Response(null,{status:304});
+      }
+      return new Response(req.method==='HEAD'?null:html,{headers:{
+        'Content-Type':'text/html; charset=utf-8','ETag':'"old"','Last-Modified':'Tue, 01 Dec 2026 10:00:00 GMT',
+        'Content-Security-Policy':"default-src 'self'",'Cache-Control':'public, max-age=60'
+      }});
+    },onMessage:()=>assert.fail('The homepage should not send messages')
+  });
+  t.after(()=>mf.dispose());
+  const expected={user:null,loginMethods:['email'],plans:[{id:'month',cents:990},{id:'year',cents:9900}],channels:[],notes:true};
+  assert.deepEqual(await (await mf.dispatchFetch(site+'/api/session')).json(),expected);
+  const getHome=async (path,headers,method='GET')=>{
+    const r=await mf.dispatchFetch(site+path,{headers,method});
+    assert.equal(r.status,200);
+    assert.equal(r.headers.get('cache-control'),'private, no-store');
+    assert.equal(r.headers.get('content-security-policy'),"default-src 'self'");
+    assert.equal(r.headers.has('etag')||r.headers.has('last-modified'),false);
+    return r.text();
+  };
+  const guest=await getHome('/',{'If-None-Match':'"old"','If-Modified-Since':'Tue, 01 Dec 2026 10:00:00 GMT'});
+  const attr=guest.match(/ data-folio-guest="([^"]+)"/);
+  assert.ok(attr);
+  assert.deepEqual(JSON.parse(atob(attr[1])),expected);
+  assert.equal(guest.replace(attr[0],''),html);
+  assert.equal(await getHome('/index.html',{cookie:'__Host-folio_otp=pending'}),guest);
+  assert.equal(await getHome('/',{cookie:'__Host-folio_session=example'}),html);
+  assert.equal(await getHome('/index.html',{cookie:'folio_session=local'}),html);
+  assert.equal(await getHome('/',{},'HEAD'),'');
+});
+
 test('workerd uses both simulated transports, resolves mixed credentials and preserves the download gate',async t=>{
   const out=[];
   const adminKey=generateKeyPairSync('ec',{namedCurve:'prime256v1'}).privateKey;

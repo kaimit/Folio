@@ -87,8 +87,19 @@ function inputForm(label,placeholder,cta,run,opts={}) {
   });});
   return {form,input,submit};
 }
+function initialGuest() {
+  const root=document.documentElement, data=root.dataset.folioGuest;
+  if (!data) return;
+  root.removeAttribute('data-folio-guest');
+  try {
+    const guest=JSON.parse(atob(data));
+    if (guest.user===null && [guest.plans,guest.channels,guest.loginMethods].every(Array.isArray)) return guest;
+  } catch {
+    // A missing or invalid hint falls back to the normal session request.
+  }
+}
 async function loadSession() {
-  const session = await api('session');
+  const session = initialGuest() ?? await api('session');
   ({user,plans,channels,notes,loginMethods=[]} = session); ready = true; paint();
 }
 async function passkey(kind,name) {
