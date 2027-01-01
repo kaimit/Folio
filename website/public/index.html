@@ -16,7 +16,7 @@
   <link rel="preload" as="image" href="assets/coast.svg">
   <link href="site.css" rel="stylesheet">
   <script src="site.js" defer></script>
-  <script type="module" src="account.js"></script>
+  <script type="module" src="account.js" fetchpriority="high"></script>
 </head>
 <body>
   <svg class="symbol-bank" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -32,7 +32,7 @@
     <nav aria-label="主导航"><a href="#features">功能</a><a href="#install">安装指南</a><a href="#pricing" data-billing-link>会员</a><a href="#faq">常见问题</a></nav>
     <div class="actions">
       <a class="mobile-plans" href="#pricing">会员</a>
-      <button type="button" class="small-cta" data-open="login">登录 / 注册</button>
+      <a class="small-cta" href="#account" aria-haspopup="dialog" data-open="login">登录 / 注册</a>
       <button type="button" class="small-cta" data-open="profile" hidden>我的账户</button>
     </div>
   </header>
@@ -108,7 +108,7 @@
         <p id="support-caption">将摘录手动保存到网页，按主题分类、搜索或导出 Markdown。Mac 版 1.2 保持免费。</p>
         <div class="member-actions">
         <button type="button" class="preview-notes" id="preview-clips">预览摘录本</button>
-        <button type="button" class="text-link" id="account-link" data-open="login">登录或注册 <svg aria-hidden="true"><use href="#arrow"/></svg></button>
+        <a class="text-link" id="account-link" href="#account" aria-haspopup="dialog" data-open="login">登录或注册 <svg aria-hidden="true"><use href="#arrow"/></svg></a>
         </div>
       </div>
       <div class="paybox" id="paybox">
@@ -149,5 +149,6 @@
     <div id="account-content"></div>
     <p id="notice" role="status" aria-live="polite"></p>
   </dialog>
+  <p id="download" class="account-loading" role="status">正在打开账户… <a href="#main">取消</a></p>
 </body>
 </html>

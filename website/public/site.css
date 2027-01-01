@@ -134,6 +134,9 @@ dialog::backdrop{background:#062b38a3;backdrop-filter:blur(7px)}
 #zoom img{display:block;width:auto;min-width:min(720px,92vw);max-width:96vw;max-height:90dvh;object-fit:contain}
 #zoom .close{position:fixed;top:12px;right:15px;color:#123;background:white}
 #account{width:min(94%,454px);max-width:94%;padding:34px}
+.account-loading{display:none;position:fixed;z-index:3;bottom:8%;left:50%;transform:translateX(-50%);white-space:nowrap;padding:12px 22px;border:1px solid var(--line);border-radius:18px;background:#fff;box-shadow:0 6px 30px #062b3826}
+#account:target + .account-loading,.account-loading:target{display:block}
+.account-loading a{margin-left:12px}
 .account-logo{margin-left:-4px;display:block}
 #account h2{font-size:27px;margin:10px 0;overflow-wrap:anywhere}
 #account p,#account label,#account .row{font-size:14px}

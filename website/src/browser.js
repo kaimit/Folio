@@ -470,42 +470,57 @@ function editClip(clip,tags=[]) {
   view(clip.id?'查看摘录':'新增摘录',form,tools);dialog.classList.add('wide');
 }
 
-for (const b of document.querySelectorAll('[data-open]')) b.addEventListener('click',async()=>{
-  if (!ready) try {await loadSession();} catch {view('暂时无法连接',paragraph('请检查网络，稍后重新打开账户。'));return;}
-  if(user) return profile();
-  login();
+// Reuse the startup request if a visitor opens the account before it finishes.
+let pendingSession;
+function checkSession() {
+  return pendingSession ??= loadSession().catch(error=>{
+    $('plan-info').textContent='暂时无法加载账户信息，请稍后重试。';
+    throw error;
+  }).finally(()=>{pendingSession=null;});
+}
+async function openWhenReady(next,refresh=false) {
+  if (!ready || refresh) {
+    view('正在确认登录状态…');
+    const current=version;
+    try {await checkSession();}
+    catch {
+      if (dialog.open && current===version) view('暂时无法连接',paragraph('请检查网络后重试。'),
+        button('重新连接',()=>openWhenReady(next,true)));
+      return;
+    }
+    if (!dialog.open || current!==version) return;
+  }
+  return next();
+}
+for (const b of document.querySelectorAll('[data-open]')) b.addEventListener('click',event=>{
+  if (b.href && (event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)) return;
+  event.preventDefault();
+  openWhenReady(profile);
 });
 $('checkout').addEventListener('click',chooseChannel);
-for(const link of macLinks)link.addEventListener('click',async event=>{
+for(const link of macLinks)link.addEventListener('click',event=>{
   if(user||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
   event.preventDefault();
-  if(!ready)try{await initialSession;}catch{return downloadFromLink();}
-  if(user)location.assign(link.href);else requestMac();
+  openWhenReady(()=>user ? afterMacLogin() : requestMac());
 });
-async function downloadFromLink(refresh=true) {
+// Native links keep the first click as a fragment while this module is loading.
+function openFragment() {
+  const download=location.hash==='#download';
+  if (!download && location.hash!=='#account') return false;
   history.replaceState(null,'',location.pathname);
-  if(refresh)try{await loadSession();}catch{
-    view('暂时无法连接',paragraph('无法检查登录状态，请稍后重试。'),button('重新连接',()=>downloadFromLink()));
-    return;
-  }
-  requestMac();
+  openWhenReady(download ? requestMac : profile,download);
+  return true;
 }
-window.addEventListener('hashchange',()=>{if(location.hash==='#download')downloadFromLink();});
-const initialSession=loadSession();
-async function start() {
-  await initialSession;
-  if(location.hash==='#download')return downloadFromLink(false);
+window.addEventListener('hashchange',openFragment);
+document.querySelector('.account-loading')?.remove();
+async function openReturnedOrder() {
   const match=location.hash.match(/^#order-(F[a-f0-9]{30})$/);
-  if (match || location.hash==='#account') {
+  if (match) {
     history.replaceState(null,'',location.pathname);
     const next=async()=>{
-      if(!match)return profile();
       try{await orderView(await api('orders/'+match[1]));}catch{profile();message('未找到此账户的订单。');}
     };
     if(user) await next();else{onward=next;login();}
   }
 }
-start().catch(()=>{
-  $('plan-info').textContent='暂时无法加载账户信息，请稍后重试。';
-  if(location.hash==='#download')downloadFromLink();
-});
+if (!openFragment()) checkSession().then(openReturnedOrder,()=>{});
