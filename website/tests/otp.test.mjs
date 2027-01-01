@@ -65,8 +65,11 @@ test('mail verifies once, first use creates an account and subsequent devices re
   assert.equal(address,'reader+test@example.test');
   assert.match(code,/^\d{6}$/);
   assert.equal(req.headers.get('authorization'),'Bearer simulated-mail');
+  assert.match(req.headers.get('user-agent'),/^Folio\/\d+\.\d+/);
   assert.ok(req.headers.get('idempotency-key'));
   assert.equal(mail.from,'Folio <login@folio.example>');
+  assert.equal(mail.subject,'Folio 登录验证码');
+  assert.deepEqual(mail.to,[address]);
   assert.ok(!mail.subject.includes(code));
   assert.equal(db.one('SELECT COUNT(*) n FROM accounts').n,0);
   assert.equal((await verify(b,email,code)).status,400);
@@ -124,6 +127,7 @@ test('legacy member binds both channels and retains membership, notes, downloads
   const signature=createHmac('sha256',key).update(['HMAC-SHA256',stamp,scope,sha(message)].join('\n')).digest('hex');
   assert.equal(req.headers.get('Authorization'),'HMAC-SHA256 Credential=simulated-sms/'+scope+
     ', SignedHeaders='+signed+', Signature='+signature);
+  assert.equal(out[1].mail.subject,'Folio 绑定邮箱验证码');
   assert.equal((await a.send('session')).body.user.contacts.sms,'138****1234');
   resetCooldown(db);
   for (const method of [email,{...sms,contact:address}]) {

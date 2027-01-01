@@ -36,7 +36,7 @@ async function email(env,address,ttl,bind) {
   const tip = '验证码 ' + ttl/60 + ' 分钟内有效。请勿转发或告诉他人。如果不是你本人操作，请忽略这封邮件。';
   const result = await post('https://api.resend.com/emails',{
     Authorization:'Bearer ' + env.RESEND_API_KEY,'Content-Type':'application/json',
-    'Idempotency-Key':crypto.randomUUID()
+    'User-Agent':'Folio/1.2','Idempotency-Key':crypto.randomUUID()
   },JSON.stringify({
     from:'Folio <' + env.FOLIO_EMAIL_FROM + '>',to:[address],subject:'Folio ' + action + '验证码',
     text:intro + '\n\n验证码为 ' + code + '\n\n' + tip,

@@ -31,6 +31,7 @@ test('workerd uses both simulated transports, resolves mixed credentials and pre
   const email={purpose:'login',channel:'email',contact:'Workerd@example.test'};
   assert.equal((await api('auth/send-otp',email)).hint,'wo***@example.test');
   assert.equal(out[0].channel,'email');
+  assert.match(out[0].req.headers.get('user-agent'),/^Folio\/\d+\.\d+/);
   const login=await api('auth/verify-otp',{...email,code:out[0].code});
   assert.equal(login.code,undefined);
   const profile=await api('session');
