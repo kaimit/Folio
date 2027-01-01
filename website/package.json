@@ -17,7 +17,9 @@
     "merchant": "node scripts/merchant.mjs",
     "admin": "node scripts/admin-mac.mjs open",
     "admin:verify": "node scripts/admin-mac.mjs verify",
-    "test:edge": "node --test tests/edge.mjs"
+    "test:edge": "node --test tests/edge.mjs tests/otp-edge.mjs",
+    "demo:otp": "npm run build && node scripts/otp-demo.mjs",
+    "otp:configure": "node scripts/otp-configure.mjs"
   },
   "dependencies": {
     "@simplewebauthn/browser": "13.3.0",

@@ -9,6 +9,10 @@ const schema = [
   'CREATE INDEX IF NOT EXISTS session_owner ON sessions(uid)',
   'CREATE TABLE IF NOT EXISTS challenges (hash TEXT PRIMARY KEY, kind TEXT NOT NULL, value TEXT NOT NULL, uid TEXT, nickname TEXT, expires INTEGER NOT NULL)',
   'CREATE INDEX IF NOT EXISTS challenge_expiry ON challenges(expires)',
+  'CREATE TABLE IF NOT EXISTS login_contacts (target TEXT PRIMARY KEY, uid TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, channel TEXT NOT NULL, hint TEXT NOT NULL, created INTEGER NOT NULL, UNIQUE(uid,channel))',
+  'CREATE TABLE IF NOT EXISTS otp_challenges (target TEXT PRIMARY KEY, browser TEXT NOT NULL, binding TEXT NOT NULL, verifier TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, expires INTEGER NOT NULL)',
+  'CREATE INDEX IF NOT EXISTS otp_expiry ON otp_challenges(expires)',
+  'CREATE TABLE IF NOT EXISTS otp_config (id INTEGER PRIMARY KEY CHECK(id = 1), fingerprint TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS throttle (key TEXT PRIMARY KEY, attempts INTEGER NOT NULL, expires INTEGER NOT NULL)',
   'CREATE INDEX IF NOT EXISTS throttle_expiry ON throttle(expires)',
   'CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY, uid TEXT NOT NULL REFERENCES accounts(id), channel TEXT NOT NULL, term TEXT NOT NULL, cents INTEGER NOT NULL, created INTEGER NOT NULL, due INTEGER NOT NULL, paid INTEGER, transaction_id TEXT, paid_until INTEGER, UNIQUE(channel,transaction_id))',
@@ -40,7 +44,7 @@ export class Store {
   one(q,...args) { return this.many(q,...args)[0]; }
   sweep(now) {
     if (now < this.lastSweep + 300000) return;
-    for (const table of ['sessions','challenges','throttle','owner_sessions','owner_tickets','owner_flows']) {
+    for (const table of ['sessions','challenges','otp_challenges','throttle','owner_sessions','owner_tickets','owner_flows']) {
       this.run('DELETE FROM ' + table + ' WHERE expires <= ?',now);
     }
     this.run('DELETE FROM mac_downloads WHERE started<?',downloadStart(now));
@@ -67,7 +71,8 @@ export class Store {
   profile(uid) {
     const account = this.one('SELECT nickname,joined,paid_until AS until FROM accounts WHERE id=?',uid);
     const orders = this.many('SELECT id,channel,term,cents,created,due,paid FROM orders WHERE uid=? AND (paid IS NOT NULL OR due>?) ORDER BY created DESC LIMIT 50',uid,Date.now());
-    return {...account, orders, hasPasskey:!!this.one('SELECT 1 FROM credentials WHERE uid=? LIMIT 1',uid)};
+    const contacts = Object.fromEntries(this.many('SELECT channel,hint FROM login_contacts WHERE uid=?',uid).map(c=>[c.channel,c.hint]));
+    return {...account, orders, contacts, hasPasskey:!!this.one('SELECT 1 FROM credentials WHERE uid=? LIMIT 1',uid)};
   }
   session(uid,hash,now) {
     this.run('INSERT INTO sessions VALUES(?,?,?)',hash,uid,now + 30 * day);

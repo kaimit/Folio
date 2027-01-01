@@ -1,6 +1,7 @@
 import {generateRegistrationOptions, generateAuthenticationOptions, verifyRegistrationResponse,
   verifyAuthenticationResponse} from '@simplewebauthn/server';
-import {bytes, base64, unbase64, url64, random, digest, text, check, cookie, readCookie, json, Problem} from './utils.js';
+import {bytes, base64, unbase64, url64, random, readerName, digest, text, check, cookie, readCookie, json, Problem} from './utils.js';
+import {otp} from './otp.js';
 
 const sessionTTL = 30 * 86400;
 const loginCode = () => 'folio_' + random(24);
@@ -22,7 +23,7 @@ export async function auth(db, req, path, input, ctx) {
       if (credential) saveKey(uid, credential);
       db.session(uid,sidHash,now);
     });
-    return session(sid,{code, user:db.profile(uid)});
+    return session(sid,{...(credential ? {} : {code}), user:db.profile(uid)});
   };
   function saveKey(uid, cred) {
     check(!db.one('SELECT 1 FROM credentials WHERE id=?',cred.id),409,'此通行密钥已经注册。');
@@ -33,6 +34,12 @@ export async function auth(db, req, path, input, ctx) {
     return json({ok:true},200,cookie('session','',0,local));
   }
   db.limit('auth:' + address, 40, 10*60000, now);
+  if (path === 'send-otp' || path === 'verify-otp') return otp(db,req,path,input,ctx,session);
+  if (path === 'nickname') {
+    check(user,401,'请先登录。');
+    db.run('UPDATE accounts SET nickname=? WHERE id=?',text(input.name,32,'昵称',true),user.id);
+    return json({user:db.profile(user.id)});
+  }
   if (path === 'register-code') {
     check(!user,409,'已有登录的账户。');
     db.limit('join:' + address,8,3600000,now);
@@ -65,7 +72,7 @@ export async function auth(db, req, path, input, ctx) {
     if (kind === 'register') db.limit('join:' + address,8,3600000,now);
     if (kind === 'attach') check(!db.profile(user.id).hasPasskey,409,'已经绑定了通行密钥。');
     const uid = kind === 'register' ? random() : (user?.id || null);
-    const name = kind === 'register' ? text(input.name,32,'昵称',true) : (user?.nickname || null);
+    const name = kind === 'register' ? (input.name === undefined ? readerName() : text(input.name,32,'昵称',true)) : (user?.nickname || null);
     const options = kind === 'login'
       ? await generateAuthenticationOptions({rpID, userVerification:'required',timeout:120000})
       : await generateRegistrationOptions({

@@ -3,6 +3,7 @@ import {Store} from './store.js';
 import {handleAPI} from './api.js';
 import {isLocal,json} from './utils.js';
 import {offers} from './payments.js';
+import {loginMethods} from './delivery.js';
 import {macDownload,macFile,macVersion} from './mac-download.js';
 
 export class FolioLedger extends DurableObject {
@@ -37,7 +38,7 @@ export default {
     }
     if (path.startsWith('/api/')) {
       if (req.method === 'GET' && path === '/api/session' && !req.headers.get('cookie')?.includes('folio_session=')) {
-        return json({user:null,...offers(env)});
+        return json({user:null,loginMethods:loginMethods(env),...offers(env)});
       }
       return env.LEDGER.getByName('folio-v1').fetch(req);
     }

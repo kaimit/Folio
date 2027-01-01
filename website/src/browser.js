@@ -9,7 +9,7 @@ const date = ms => fmt.format(new Date(ms));
 const money = cents => '¥' + (cents/100).toFixed(2).replace(/\.00$/,'').replace(/(\.\d)0$/,'$1');
 const termName = term => term === 'year' ? '年度' : '月度';
 const channelName = ch => ch === 'wechat' ? '微信支付' : '支付宝';
-let user = null, plans = [], channels = [], notes = false, selected = 'year', ready = false;
+let user = null, plans = [], channels = [], loginMethods = [], notes = false, selected = 'year', ready = false;
 let timer = null, version = 0, pendingOrder = null, onward = null;
 const active = () => user?.until > Date.now();
 const macLinks = document.querySelectorAll('[data-mac]');
@@ -21,7 +21,7 @@ function el(tag, str, cls) {
   if (cls) node.className = cls;
   return node;
 }
-function message(text) { notice.textContent = text; }
+function message(text,success=false) { notice.textContent = text; notice.classList.toggle('success',success); }
 function paragraph(str, cls) { return el('p',str,cls); }
 function button(str, action, cls='primary') {
   const b = el('button',str,cls);
@@ -38,7 +38,7 @@ async function task(b,action) {
   catch (error) {
     if (current !== version && !dialog.open) return;
     const cancelled = ['NotAllowedError','AbortError'].includes(error.name) || error.code === 'ERROR_CEREMONY_ABORTED';
-    message(cancelled ? '验证已取消。可以重试，或改用登录码。' : error.userMessage || '暂时无法完成，请检查网络后重试。');
+    message(cancelled ? '验证已取消。可以重试或选择其他登录方式。' : error.userMessage || '暂时无法完成，请检查网络后重试。');
   } finally { b.disabled = false; }
 }
 function error(str) {return Object.assign(new Error(str),{userMessage:str});}
@@ -89,49 +89,151 @@ function inputForm(label,placeholder,cta,run,opts={}) {
 }
 async function loadSession() {
   const session = await api('session');
-  ({user,plans,channels,notes} = session); ready = true; paint();
+  ({user,plans,channels,notes,loginMethods=[]} = session); ready = true; paint();
 }
 async function passkey(kind,name) {
   const {options} = await api('auth/begin',{kind,name});
   const credential = kind === 'login' ? await startAuthentication({optionsJSON:options}) : await startRegistration({optionsJSON:options});
   complete(await api('auth/finish',{credential}));
 }
-function register() {
+const contactName = ch => ch === 'sms' ? '手机号' : '邮箱';
+function privacyLink() {
+  const a = el('a','账户隐私');
+  a.href='#privacy';
+  a.onclick=()=>{dialog.close();$('privacy').open=true;};
+  return a;
+}
+function legacyLogin() {
+  const {form,input} = inputForm('登录码','folio_…',onward===afterMacLogin?'登录并下载':'登录',
+    async code=>complete(await api('auth/login-code',{code})),
+    {type:'password',name:'password',auto:'current-password',max:64});
+  view('使用旧版登录码',paragraph('请输入创建账户时保存的完整登录码。'),form,links(button('返回登录',login,'inline')));
+  input.focus();
+}
+function legacyRegister() {
+  const {form,input} = inputForm('昵称','如何称呼你？','注册并生成登录码',
+    async name=>complete(await api('auth/register-code',{name})));
+  view('使用登录码注册',paragraph('请保存下一步生成的登录码。它能直接登录账户，丢失后无法凭昵称找回。'),form,
+    links(button('返回',login,'inline')));
+  input.focus();
+}
+function login() {
   if (user) return profile();
+  if (loginMethods.length) return contactView(loginMethods[0],false);
+  const title = onward === afterMacLogin ? '登录后免费下载' : '登录 Folio';
   const support = browserSupportsWebAuthn();
-  const {form,input} = inputForm('昵称','你希望我们怎么称呼你？',support?'用通行密钥注册':'生成登录码并注册',
-    async name => support ? passkey('register',name) : registerWithCode(name));
-  if (support) form.append(button('改用登录码注册',async() => {
-    if (!input.reportValidity()) return;
-    await registerWithCode(input.value.trim());
-  },'secondary'));
-  const policy = paragraph(onward===afterMacLogin?'注册后将免费下载 Mac 版。下载记录会关联你的账户。':'注册仅需昵称。登录码由系统生成，请妥善保存。','minor');
-  const privacy = el('a','查看账户隐私'); privacy.href='#privacy';privacy.onclick=() => dialog.close();
-  policy.append(' ',privacy);
-  view('注册 Folio',paragraph(support?'使用指纹、面容或设备解锁方式创建账户。生物信息保留在你的设备上。':'此浏览器可以使用登录码创建账户。'),form,policy,
-    links(button('已有账户，去登录',login,'inline')));
+  const nodes = [paragraph(support ? '用指纹、面容或设备密码验证。通行密钥由设备或密码管理器保存。' : '当前浏览器可以使用登录码。')];
+  const older=links(button('用登录码登录',legacyLogin,'inline'),button('用登录码注册',legacyRegister,'inline'));
+  if (support) {
+    const more=el('details',undefined,'other-signin');
+    more.append(el('summary','其他登录方式'),older);
+    nodes.push(button('用通行密钥登录',()=>passkey('login')),
+      button('首次使用，创建免费账户',()=>passkey('register'),'secondary'),more);
+  } else nodes.push(older);
+  const policy = paragraph(onward===afterMacLogin ? downloadNote+' ' : 'Mac 版免费，无需订阅。 ','minor');
+  policy.append(privacyLink());
+  view(title,...nodes,policy);
 }
-async function registerWithCode(name) {
-  if (!name) throw error('请填写昵称。');
-  view('使用登录码注册',paragraph('昵称为「' + name + '」。请将生成的登录码保存在密码管理器里，它可以直接登录你的账户。'),
-    paragraph('未绑定通行密钥且丢失登录码时，无法找回账户。','minor'),
-    button('确认注册并生成登录码',async()=>complete(await api('auth/register-code',{name}))),
-    button('返回',register,'secondary'));
-}
-function login(useCode = false) {
-  if (user) return profile();
+
+function contactView(channel,bind,previous='',pending) {
+  const sms = channel === 'sms', field = contactName(channel);
   const download = onward === afterMacLogin;
-  if (useCode || !browserSupportsWebAuthn()) {
-    const {form} = inputForm('登录码','folio_…','登录',async code=>complete(await api('auth/login-code',{code})),
-      {type:'password',name:'password',auto:'current-password',max:64});
-    const choices = [button('注册账户',register,'inline')];
-    if (browserSupportsWebAuthn()) choices.unshift(button('用通行密钥登录',()=>login(),'inline'));
-    view(download?'登录后免费下载':'用登录码登录',paragraph(download?downloadNote:'请输入创建账户时保存的完整登录码。'),form,links(...choices));
-  } else {
-    view(download?'登录后免费下载':'欢迎回来',paragraph(download?downloadNote:'用创建账户时的通行密钥，或使用你保存的登录码。'),
-      button('用通行密钥登录',() => passkey('login')),button('用登录码登录',()=>login(true),'secondary'),
-      links(button('还没有账户？去注册',register,'inline')));
+  const nodes = [];
+  if (bind) {
+    nodes.push(paragraph('绑定到「'+user.nickname+'」后，就能用'+field+'登录此账户。'));
+  } else if (loginMethods.length > 1) {
+    const switcher = el('div',undefined,'login-methods');
+    switcher.setAttribute('role','group');
+    switcher.setAttribute('aria-label','验证码登录方式');
+    for (const method of loginMethods) {
+      const tab = button(method==='sms'?'手机验证码':'邮箱验证码',()=>contactView(method,false),'method');
+      tab.setAttribute('aria-pressed',String(method===channel));
+      switcher.append(tab);
+    }
+    nodes.push(switcher);
   }
+  const getLabel=()=>pending && input.value.trim()===previous && pending.sentAt+pending.expiresIn*1000>Date.now()
+    ? '输入已收到的验证码' : '获取验证码';
+  const {form,input,submit} = inputForm(field,sms?'请输入 11 位手机号':'name@example.com','获取验证码',async contact=>{
+    const request = {channel,contact,purpose:bind?'bind':'login'};
+    if (pending && contact===previous && pending.sentAt+pending.expiresIn*1000>Date.now()) return verifyView(request,pending);
+    const current = version;
+    submit.textContent='正在发送…';
+    input.readOnly=true;
+    try {
+      const sent = await api('auth/send-otp',request);
+      if (current===version && dialog.open) verifyView(request,sent);
+    } finally {submit.textContent=getLabel();input.readOnly=false;}
+  },sms ? {type:'tel',name:'tel',auto:'tel-national',max:32} : {type:'email',name:'email',auto:'email',max:254});
+  input.value = previous;
+  submit.textContent=getLabel();
+  input.addEventListener('input',()=>{submit.textContent=getLabel();});
+  if (sms) {
+    const row=el('div',undefined,'phone-field');
+    const prefix=el('span','+86');
+    prefix.id='dial-code';input.setAttribute('aria-describedby',prefix.id);
+    input.before(row);row.append(prefix,input);
+  }
+  nodes.push(form);
+  const policy=paragraph(bind?'仅用于验证你的身份。 ':('首次验证后自动注册。'+(download?'Mac 版免费，下载记录将关联到账户。':'')+' '),'minor');
+  policy.append(privacyLink());nodes.push(policy);
+  if (bind) nodes.push(links(button('返回我的账户',profile,'inline')));
+  else {
+    const old = el('div',undefined,'existing-account');
+    old.append(paragraph('旧账户还没绑定'+field+'？请先用原方式登录。','minor'));
+    const options = links();
+    if (browserSupportsWebAuthn()) options.append(button('通行密钥登录',()=>passkey('login'),'inline'));
+    options.append(button('旧版登录码登录',legacyLogin,'inline'));
+    old.append(options);nodes.push(old);
+  }
+  view(bind?'绑定'+field:download?'登录后免费下载':'登录 Folio',...nodes);
+  input.focus({preventScroll:true});
+}
+
+function verifyView(request,sent) {
+  sent.sentAt ??= Date.now();
+  const bind = request.purpose === 'bind', sms = request.channel === 'sms';
+  const cta = bind ? '确认绑定' : onward===afterMacLogin ? '登录并下载' : '登录';
+  const change = button('修改'+contactName(request.channel),()=>contactView(request.channel,bind,request.contact,sent),'inline');
+  const description = paragraph('已发送至 ');
+  description.append(el('strong',sent.hint),' · '+sent.expiresIn/60+' 分钟有效');
+  const {form,input,submit} = inputForm('6 位验证码','',cta,async code=>{
+    if (!/^\d{6}$/.test(code)) {input.focus();throw error('请输入 6 位数字验证码。');}
+    const current=version;
+    submit.textContent='正在验证…';
+    resend.disabled=true;
+    try {
+      const result=await api('auth/verify-otp',{...request,code});
+      if (current===version && dialog.open) {
+        complete(result);
+        if(bind)message(contactName(request.channel)+'已绑定，可以用它登录了。',true);
+      } else {user=result.user;paint();}
+    } catch (e) {input.select();throw e;}
+    finally {submit.textContent=cta;updateResend();}
+  },{name:'otp',auto:'one-time-code',max:16});
+  input.inputMode='numeric';input.className='digits';
+  input.addEventListener('input',()=>{input.value=input.value.normalize('NFKC').replace(/\D/g,'').slice(0,6);});
+  const retryAt=sent.sentAt+sent.retryAfter*1000;
+  const resend=button('重新发送',async()=>{
+    const current=version;
+    submit.disabled=true;
+    resend.textContent='正在发送…';
+    try {
+      const next=await api('auth/send-otp',request);
+      if (current===version && dialog.open) verifyView(request,next);
+    } finally {submit.disabled=false;resend.textContent='重新发送';}
+  },'inline');
+  function updateResend() {
+    const seconds=Math.ceil((retryAt-Date.now())/1000);
+    resend.disabled=seconds>0;
+    resend.textContent=seconds>0?seconds+' 秒后重发':'重新发送';
+    if (seconds<=0 && resend.isConnected) clearInterval(timer);
+  }
+  view(sms?'查看手机短信':'查看邮箱',description,form,links(change,resend),
+    paragraph(sms?'请勿向他人透露验证码。':'未收到邮件？请检查垃圾邮件文件夹。','minor'));
+  updateResend();
+  if(retryAt>Date.now())timer=setInterval(updateResend,1000);
+  input.focus({preventScroll:true});
 }
 function complete(data) {
   if (data.user) user = data.user;
@@ -183,10 +285,27 @@ function profile() {
       lines.push(item);
     }
   }
-  if (!user.hasPasskey && browserSupportsWebAuthn()) lines.push(button('给账户绑定通行密钥',()=>passkey('attach'),'secondary'));
-  lines.push(links(button('更换登录码',()=>view('更换登录码？',paragraph('旧登录码会立刻失效，其他设备会退出登录。已绑定的通行密钥仍然可用。'),
+  const methods = [...new Set([...loginMethods,...Object.keys(user.contacts||{})])];
+  if (methods.length) lines.push(el('h3','登录方式'));
+  for (const method of methods) {
+    const hint=user.contacts?.[method];
+    if (hint) {
+      const row=el('div',undefined,'receipt');
+      row.append(el('span',contactName(method)),el('span',hint));
+      lines.push(row);
+    } else lines.push(button('绑定'+contactName(method),()=>contactView(method,true),'secondary'));
+  }
+  if (!user.hasPasskey && browserSupportsWebAuthn()) lines.push(button('绑定通行密钥',()=>passkey('attach'),'secondary'));
+  const settings=links(button('修改昵称',()=>{
+    const {form,input}=inputForm('昵称','请输入昵称','保存',async name=>complete(await api('auth/nickname',{name})));
+    input.value=user.nickname;
+    view('修改昵称',form,links(button('取消',profile,'inline')));
+    input.select();
+  },'inline'));
+  settings.append(button('登录码管理',()=>view('生成新的登录码？',paragraph('登录码可直接登录你的账户。生成后旧登录码会立刻失效，其他设备会退出登录。已绑定的登录方式仍然可用。'),
       button('生成新登录码',async()=>complete(await api('auth/rotate-code',{}))),button('取消',profile,'secondary')),'inline'),
-    button('退出登录', async()=>{await api('auth/logout',{});user=null;paint();dialog.close();},'inline')));
+    button('退出登录', async()=>{await api('auth/logout',{});user=null;paint();dialog.close();},'inline'));
+  lines.push(settings);
   view(nickname,...lines);
 }
 function paint() {
@@ -194,8 +313,8 @@ function paint() {
   $('mac-privacy').hidden=!user;
   for (const b of document.querySelectorAll('header [data-open]')) b.hidden = (b.dataset.open === 'profile') !== !!user;
   const account = $('account-link');
-  account.dataset.open = user ? 'profile' : 'register';
-  account.firstChild.textContent = user ? '查看我的账户 ' : '创建免费账户 ';
+  account.dataset.open = user ? 'profile' : 'login';
+  account.firstChild.textContent = user ? '查看我的账户 ' : '登录或注册 ';
   const box=$('plan-content'); box.replaceChildren();
   {
     const row=el('div',undefined,'price-row');
@@ -354,7 +473,7 @@ function editClip(clip,tags=[]) {
 for (const b of document.querySelectorAll('[data-open]')) b.addEventListener('click',async()=>{
   if (!ready) try {await loadSession();} catch {view('暂时无法连接',paragraph('请检查网络，稍后重新打开账户。'));return;}
   if(user) return profile();
-  if(b.dataset.open==='register')register();else login();
+  login();
 });
 $('checkout').addEventListener('click',chooseChannel);
 for(const link of macLinks)link.addEventListener('click',async event=>{

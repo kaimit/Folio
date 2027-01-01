@@ -21,6 +21,10 @@ export function url64(data) {
 export function random(n = 24) {
   return url64(crypto.getRandomValues(new Uint8Array(n)));
 }
+export function readerName() {
+  // A display name only. Accounts are always identified by their full random IDs.
+  return '读者 ' + String(crypto.getRandomValues(new Uint32Array(1))[0] % 100000).padStart(5,'0');
+}
 export async function digest(text) {
   return url64(await crypto.subtle.digest('SHA-256', bytes.encode(text)));
 }

@@ -56,6 +56,7 @@ test('standard WebAuthn registration and sign-in with a one-use challenge',async
   const finish=await client.send('auth/finish',reply);
   assert.equal(finish.status,200,JSON.stringify(finish.body.error));
   assert.equal(finish.body.user.hasPasskey,true);
+  assert.equal(finish.body.code,undefined);
   assert.equal((await client.send('auth/finish',reply)).status,400);
   await client.send('auth/logout',{});
   const {options}=(await client.send('auth/begin',{kind:'login'})).body;

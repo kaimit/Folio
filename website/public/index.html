@@ -32,8 +32,7 @@
     <nav aria-label="主导航"><a href="#features">功能</a><a href="#install">安装指南</a><a href="#pricing" data-billing-link>会员</a><a href="#faq">常见问题</a></nav>
     <div class="actions">
       <a class="mobile-plans" href="#pricing">会员</a>
-      <button type="button" class="login" data-open="login">登录</button>
-      <button type="button" class="small-cta" data-open="register">注册</button>
+      <button type="button" class="small-cta" data-open="login">登录 / 注册</button>
       <button type="button" class="small-cta" data-open="profile" hidden>我的账户</button>
     </div>
   </header>
@@ -109,7 +108,7 @@
         <p id="support-caption">将摘录手动保存到网页，按主题分类、搜索或导出 Markdown。Mac 版 1.2 保持免费。</p>
         <div class="member-actions">
         <button type="button" class="preview-notes" id="preview-clips">预览摘录本</button>
-        <button type="button" class="text-link" id="account-link" data-open="register">创建免费账户 <svg aria-hidden="true"><use href="#arrow"/></svg></button>
+        <button type="button" class="text-link" id="account-link" data-open="login">登录或注册 <svg aria-hidden="true"><use href="#arrow"/></svg></button>
         </div>
       </div>
       <div class="paybox" id="paybox">
@@ -131,8 +130,9 @@
         <details><summary>能直接修改 PDF 正文吗？</summary><p>你可以添加高亮和笔记、重排页面、裁剪、合并或添加水印。当前版本无法直接改写原来的排版文字。裁剪不适用于永久涂销敏感信息。</p></details>
         <details><summary>保存或压缩会覆盖原件吗？</summary><p>按 ⌘S 会更新当前文件，⇧⌘S 可以另存副本。压缩默认另存，替换原件时会再次确认。重写 PDF 可能让数字签名失效，请保留重要文件的原件。</p></details>
         <details><summary>会员到期后，还能取回摘录吗？</summary><p>可以。每个会员账户最多保存 500 条网页摘录，每条正文最多 6,000 个字符。到期后仍可查看、搜索、导出和删除已有摘录，续费后可以继续新增和编辑。Mac 上的原件、批注和本地编辑功能不受影响。</p></details>
-        <details><summary>登录码和通行密钥有什么区别？</summary><p>通行密钥由设备或密码管理器保存，可以使用指纹、面容或设备密码验证。登录码可以直接登录账户，请妥善保管。登录后可在「我的账户」中更换登录码并退出其他设备。如果两种凭据都丢失，将无法恢复账户。</p></details>
+        <details><summary>我已有 Folio 账户，如何继续使用？</summary><p>请先用原来的通行密钥或登录码登录。通行密钥保存在设备或密码管理器里，登录码以 folio_ 开头。开启验证码登录后，可在「我的账户」里绑定邮箱或手机号，保留原有会员、摘录和下载记录。直接使用未绑定的联系方式登录会创建新账户。</p></details>
         <details id="privacy"><summary>网站账户会保存哪些信息？</summary><p id="privacy-info">账户用于管理下载、会员状态和付款记录。网站保存昵称、通行密钥的公开部分、登录码和会话凭证的摘要、必要的订单信息及你主动保存的网页摘录。账户数据由 Cloudflare 托管。设备上的指纹、面容和私钥由系统保管。结算由支付服务商处理，网站不保存银行卡资料。</p>
+          <p>使用验证码时，邮箱或手机号会交给对应的发送服务（Resend 或阿里云），仅用于身份验证。网站数据库保存联系方式的加密摘要和部分打码的提示，以及短期验证码摘要，不记录完整邮箱、手机号或明文验证码。</p>
           <p>从官网下载 Mac 版需要登录免费账户。为统计下载情况，网站在开始提供安装包时记录账户、版本和时间，保留近 90 天的记录。网站管理员可查看下载账户的昵称、编号和次数。下载记录不包含 IP 地址或设备指纹，应用不会向网站报告安装或使用情况。</p>
           <p>请勿把文档、密钥或支付信息发到公开的问题反馈区。</p></details>
       </div>

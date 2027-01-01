@@ -1,4 +1,5 @@
 import {auth, sessionUser} from './auth.js';
+import {loginMethods} from './delivery.js';
 import {admin} from './admin.js';
 import {day, check, digest, isLocal, json, Problem, readText, text} from './utils.js';
 import {alipayNotification, wechatNotification, checkout, reconcile, offers} from './payments.js';
@@ -40,7 +41,7 @@ async function run(db,req,env) {
   }
   const isAdmin = path.startsWith('/api/admin/');
   const {user,hash} = isAdmin ? {} : await sessionUser(db,req,local,now);
-  if (!post && path === '/api/session') return json({user:user ? db.profile(user.id) : null, ...offers(env)});
+  if (!post && path === '/api/session') return json({user:user ? db.profile(user.id) : null, loginMethods:loginMethods(env), ...offers(env)});
   const address = await digest((req.headers.get('cf-connecting-ip') || 'local') + ':' + Math.floor(now/day));
   let input = {};
   if (post) {
@@ -51,7 +52,7 @@ async function run(db,req,env) {
   }
   if (isAdmin) return admin(db,req,env,path.slice('/api/admin/'.length),input,{now,origin,local,address});
   if (post && path.startsWith('/api/auth/')) {
-    return auth(db,req,path.slice('/api/auth/'.length),input,{user,hash,now,origin,local,address});
+    return auth(db,req,path.slice('/api/auth/'.length),input,{user,hash,now,origin,local,address,env});
   }
   check(user,401,'请先登录 Folio。');
   if (path === '/api/orders' && post) {
